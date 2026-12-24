@@ -28,11 +28,28 @@ internal enum class ClockFormatPreference {
     H24,
 }
 
+internal enum class WeatherProvider {
+    OPEN_METEO_ECMWF,
+    MET_NORWAY,
+}
+
+internal data class SavedLocation(
+    val latitude: Double,
+    val longitude: Double,
+    val bearingDeg: Float = 0f,
+)
+
+internal const val MIN_WIDGET_SCALE = 0.75f
+internal const val MAX_WIDGET_SCALE = 1.50f
+internal const val MAX_MUSIC_AUTO_HIDE_SECONDS = 120
+
 internal data class ButcherSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
+    val autoDayNightTheme: Boolean = false,
     val speedUnit: SpeedUnitPreference = SpeedUnitPreference.KMH,
     val tempUnit: TempUnitPreference = TempUnitPreference.CELSIUS,
     val clockFormat: ClockFormatPreference = ClockFormatPreference.AUTO,
+    val weatherProvider: WeatherProvider = WeatherProvider.OPEN_METEO_ECMWF,
     val showDateWithClock: Boolean = true,
     val showWeather: Boolean = true,
     val showSpeedLimit: Boolean = true,
@@ -41,8 +58,14 @@ internal data class ButcherSettings(
     val mapZoom: Float = 16.5f,
     val mapTiltDeg: Float = 52f,
     val musicAutoHideWhenIdle: Boolean = true,
+    val musicAutoHideSeconds: Int = 30,
     val monochromeDockIcons: Boolean = true,
     val cacheRadiusKm: Int = 50,
+    val statusBarScale: Float = 1.0f,
+    val speedometerScale: Float = 1.0f,
+    val dockScale: Float = 1.0f,
+    val musicScale: Float = 1.0f,
+    val mapControlsScale: Float = 1.0f,
 ) {
     fun resolveUseMph(locale: Locale = Locale.getDefault()): Boolean =
         when (speedUnit) {

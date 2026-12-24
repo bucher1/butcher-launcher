@@ -6,6 +6,7 @@ import com.butcher.launcher.BuildConfig
 import com.butcher.launcher.core.common.HttpClients
 import com.butcher.launcher.core.common.ProcessSingleton
 import com.butcher.launcher.core.common.butcherUserAgent
+import com.butcher.launcher.core.settings.WeatherProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,6 +16,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -30,7 +32,9 @@ import kotlin.math.abs
 private const val TAG = "WeatherRepository"
 private const val WEATHER_CACHE_DIR = "weather_cache"
 private const val FORECAST_FILE = "forecast_7d.json"
-private const val ONLINE_REFRESH_INTERVAL_MS = 30 * 60 * 1000L
+private const val OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+private const val WIFI_REFRESH_INTERVAL_MS = 60 * 60 * 1000L
+private const val METERED_REFRESH_INTERVAL_MS = 3 * 60 * 60 * 1000L
 private const val SEVEN_DAYS_MS = 7L * 24 * 60 * 60 * 1000L
 private const val LOCATION_SHIFT_DEG = 0.15
 
@@ -62,6 +66,9 @@ internal class WeatherRepository private constructor(
         lat: Double,
         lon: Double,
         online: Boolean,
+        provider: WeatherProvider = WeatherProvider.OPEN_METEO_ECMWF,
+        metered: Boolean = false,
+        force: Boolean = false,
         nowEpochMs: Long = System.currentTimeMillis(),
     ): WeatherSnapshot? {
         ensureLoaded()
@@ -69,53 +76,90 @@ internal class WeatherRepository private constructor(
         val locationMoved =
             existing != null &&
                 (abs(existing.lat - lat) > LOCATION_SHIFT_DEG || abs(existing.lon - lon) > LOCATION_SHIFT_DEG)
-        val isStale = existing == null || nowEpochMs - existing.fetchedAtEpochMs >= ONLINE_REFRESH_INTERVAL_MS
+        val providerChanged = existing != null && existing.provider != provider.name
+        val intervalMs = if (metered) METERED_REFRESH_INTERVAL_MS else WIFI_REFRESH_INTERVAL_MS
+        val isStale = existing == null || nowEpochMs - existing.fetchedAtEpochMs >= intervalMs
 
-        if (!online || (!isStale && !locationMoved)) {
+        if (!online || (!force && !isStale && !locationMoved && !providerChanged)) {
             return existing?.let { resolveSnapshotFromForecast(it, nowEpochMs) }
         }
 
-        return withContext(Dispatchers.IO) {
-            val latStr = String.format(Locale.US, "%.4f", lat)
-            val lonStr = String.format(Locale.US, "%.4f", lon)
-            val base = BuildConfig.WEATHER_BASE_URL.trimEnd('/')
-            val url = "$base/weatherapi/locationforecast/2.0/compact?lat=$latStr&lon=$lonStr"
-            val request =
-                Request
-                    .Builder()
-                    .url(url)
-                    .header("User-Agent", butcherUserAgent)
-                    .header("Accept", "application/json")
-                    .build()
-            try {
-                httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        Log.w(TAG, "Weather HTTP ${response.code}")
-                        return@withContext existing?.let { resolveSnapshotFromForecast(it, nowEpochMs) }
-                    }
-                    val body = response.body.string()
-                    val entries = parseMetNorwayForecast7d(body, nowEpochMs)
-                    if (entries.isNotEmpty()) {
-                        val updated =
-                            PersistedForecast(
-                                lat = lat,
-                                lon = lon,
-                                fetchedAtEpochMs = nowEpochMs,
-                                entries = entries,
-                            )
-                        cachedForecast = updated
-                        writeForecastToDisk(updated)
-                        resolveSnapshotFromForecast(updated, nowEpochMs)
-                    } else {
-                        existing?.let { resolveSnapshotFromForecast(it, nowEpochMs) }
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (err: Exception) {
-                Log.w(TAG, "Weather fetch failed: ${err.message}")
-                existing?.let { resolveSnapshotFromForecast(it, nowEpochMs) }
+        val orderedProviders =
+            when (provider) {
+                WeatherProvider.OPEN_METEO_ECMWF -> listOf(WeatherProvider.OPEN_METEO_ECMWF, WeatherProvider.MET_NORWAY)
+                WeatherProvider.MET_NORWAY -> listOf(WeatherProvider.MET_NORWAY, WeatherProvider.OPEN_METEO_ECMWF)
             }
+
+        return withContext(Dispatchers.IO) {
+            for (candidate in orderedProviders) {
+                val entries = fetchFromProvider(candidate, lat, lon, nowEpochMs)
+                if (entries.isNotEmpty()) {
+                    val updated =
+                        PersistedForecast(
+                            lat = lat,
+                            lon = lon,
+                            fetchedAtEpochMs = nowEpochMs,
+                            provider = candidate.name,
+                            entries = entries,
+                        )
+                    if (writeForecastToDisk(updated)) {
+                        cachedForecast = updated
+                    } else {
+                        cachedForecast = updated
+                    }
+                    return@withContext resolveSnapshotFromForecast(updated, nowEpochMs)
+                }
+            }
+            // Both primary and fallback failed (e.g. network dropped mid-fetch): keep existing offline cache intact.
+            existing?.let { resolveSnapshotFromForecast(it, nowEpochMs) }
+        }
+    }
+
+    private fun fetchFromProvider(
+        provider: WeatherProvider,
+        lat: Double,
+        lon: Double,
+        nowEpochMs: Long,
+    ): List<WeatherForecastEntry> {
+        val latStr = String.format(Locale.US, "%.4f", lat)
+        val lonStr = String.format(Locale.US, "%.4f", lon)
+        val url =
+            when (provider) {
+                WeatherProvider.OPEN_METEO_ECMWF -> {
+                    "$OPEN_METEO_FORECAST_URL?latitude=$latStr&longitude=$lonStr" +
+                        "&hourly=temperature_2m,weather_code,is_day&forecast_days=7" +
+                        "&timeformat=unixtime&timezone=UTC"
+                }
+
+                WeatherProvider.MET_NORWAY -> {
+                    val base = BuildConfig.WEATHER_BASE_URL.trimEnd('/')
+                    "$base/weatherapi/locationforecast/2.0/compact?lat=$latStr&lon=$lonStr"
+                }
+            }
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .header("User-Agent", butcherUserAgent)
+                .header("Accept", "application/json")
+                .build()
+        return try {
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "Weather [$provider] HTTP ${response.code}")
+                    return emptyList()
+                }
+                val body = response.body.string()
+                when (provider) {
+                    WeatherProvider.OPEN_METEO_ECMWF -> parseOpenMeteoForecast7d(body, nowEpochMs)
+                    WeatherProvider.MET_NORWAY -> parseMetNorwayForecast7d(body, nowEpochMs)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (err: Exception) {
+            Log.w(TAG, "Weather [$provider] fetch failed: ${err.message}")
+            emptyList()
         }
     }
 
@@ -135,13 +179,14 @@ internal class WeatherRepository private constructor(
         }
     }
 
-    private fun writeForecastToDisk(forecast: PersistedForecast) {
-        if (!cacheDir.exists()) cacheDir.mkdirs()
+    private fun writeForecastToDisk(forecast: PersistedForecast): Boolean {
+        if (!cacheDir.exists() && !cacheDir.mkdirs()) return false
         val payload =
             buildJsonObject {
                 put("lat", forecast.lat)
                 put("lon", forecast.lon)
                 put("fetchedAt", forecast.fetchedAtEpochMs)
+                put("provider", forecast.provider)
                 put(
                     "entries",
                     buildJsonArray {
@@ -159,10 +204,17 @@ internal class WeatherRepository private constructor(
             }.toString()
         val target = File(cacheDir, FORECAST_FILE)
         val tmp = File(cacheDir, "$FORECAST_FILE.${System.nanoTime()}.tmp")
-        tmp.writeText(payload, Charsets.UTF_8)
-        if (!tmp.renameTo(target)) {
-            tmp.copyTo(target, overwrite = true)
+        return try {
+            tmp.writeText(payload, Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+            true
+        } catch (err: Exception) {
             tmp.delete()
+            Log.w(TAG, "Failed writing offline weather cache: ${err.message}")
+            false
         }
     }
 
@@ -177,6 +229,7 @@ internal data class PersistedForecast(
     val lat: Double,
     val lon: Double,
     val fetchedAtEpochMs: Long,
+    val provider: String = WeatherProvider.OPEN_METEO_ECMWF.name,
     val entries: List<WeatherForecastEntry>,
 )
 
@@ -194,6 +247,56 @@ internal fun resolveSnapshotFromForecast(
         fetchedAtEpochMs = forecast.fetchedAtEpochMs,
     )
 }
+
+internal fun parseOpenMeteoForecast7d(
+    json: String,
+    nowEpochMs: Long,
+): List<WeatherForecastEntry> =
+    try {
+        val root = Json.parseToJsonElement(json).jsonObject
+        val hourly = root["hourly"]?.jsonObject ?: return emptyList()
+        val times = hourly["time"]?.jsonArray ?: return emptyList()
+        val temps = hourly["temperature_2m"]?.jsonArray ?: return emptyList()
+        val codes = hourly["weather_code"]?.jsonArray
+        val isDays = hourly["is_day"]?.jsonArray
+        val horizonMs = nowEpochMs + SEVEN_DAYS_MS
+        val count = minOf(times.size, temps.size)
+        val result = ArrayList<WeatherForecastEntry>(count)
+        for (i in 0 until count) {
+            val sec = times[i].jsonPrimitive.longOrNull ?: continue
+            val epochMs = sec * 1_000L
+            if (epochMs > horizonMs) continue
+            val tempC = temps[i].jsonPrimitive.doubleOrNull ?: continue
+            val wmoCode = codes?.getOrNull(i)?.jsonPrimitive?.intOrNull ?: 0
+            val isDay = (isDays?.getOrNull(i)?.jsonPrimitive?.intOrNull ?: 1) != 0
+            result.add(
+                WeatherForecastEntry(
+                    timeEpochMs = epochMs,
+                    temperatureC = tempC,
+                    symbolCode = wmoToSymbolCode(wmoCode, isDay),
+                ),
+            )
+        }
+        result
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+private fun wmoToSymbolCode(
+    wmoCode: Int,
+    isDay: Boolean,
+): String =
+    when (wmoCode) {
+        0 -> if (isDay) "clearsky_day" else "clearsky_night"
+        1, 2 -> if (isDay) "partlycloudy_day" else "fair_night"
+        3 -> "cloudy"
+        45, 48 -> "fog"
+        51, 53, 55, 56, 57 -> "drizzle"
+        61, 63, 65, 66, 67, 80, 81, 82 -> "rain"
+        71, 73, 75, 77, 85, 86 -> "snow"
+        95, 96, 99 -> "thunderstorm"
+        else -> if (isDay) "partlycloudy_day" else "fair_night"
+    }
 
 internal fun parseMetNorwayForecast7d(
     json: String,
@@ -253,6 +356,7 @@ internal fun readForecastFromDisk(rawJson: String): PersistedForecast? =
         val lat = obj["lat"]?.jsonPrimitive?.doubleOrNull ?: return null
         val lon = obj["lon"]?.jsonPrimitive?.doubleOrNull ?: return null
         val fetchedAt = obj["fetchedAt"]?.jsonPrimitive?.longOrNull ?: return null
+        val provider = obj["provider"]?.jsonPrimitive?.content ?: WeatherProvider.MET_NORWAY.name
         val arr = obj["entries"] as? JsonArray ?: return null
         val entries = ArrayList<WeatherForecastEntry>(arr.size)
         for (el in arr) {
@@ -263,7 +367,13 @@ internal fun readForecastFromDisk(rawJson: String): PersistedForecast? =
             val sym = row[2].jsonPrimitive.content
             entries.add(WeatherForecastEntry(timeMs, temp, sym))
         }
-        PersistedForecast(lat = lat, lon = lon, fetchedAtEpochMs = fetchedAt, entries = entries)
+        PersistedForecast(
+            lat = lat,
+            lon = lon,
+            fetchedAtEpochMs = fetchedAt,
+            provider = provider,
+            entries = entries,
+        )
     } catch (_: Exception) {
         null
     }

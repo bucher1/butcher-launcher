@@ -158,6 +158,52 @@ internal class OfflineSpeedLimitStore(
     }
 
     /**
+     * Snap a raw GPS coordinate onto the centerline of the nearest road segment
+     * within 25 m (preferring segments aligned with [bearingDeg]) so the car chevron
+     * sits cleanly on the road rather than drifting to the shoulder.
+     */
+    fun snapToNearestRoad(
+        latitude: Double,
+        longitude: Double,
+        bearingDeg: Float? = null,
+    ): Pair<Double, Double>? {
+        ensureLoaded()
+        val currentGrid = grid
+        if (currentGrid.isEmpty()) return null
+        val cellLat = cellIndex(latitude)
+        val cellLon = cellIndex(longitude)
+        val cosLat = cos(Math.toRadians(latitude)).coerceAtLeast(0.1)
+        val maxSnapMeters = 25.0
+
+        var bestAligned: Pair<Double, Double>? = null
+        var bestAlignedDist = maxSnapMeters
+        var bestAny: Pair<Double, Double>? = null
+        var bestAnyDist = maxSnapMeters
+
+        for (dLat in -1..1) {
+            for (dLon in -1..1) {
+                val bucket = currentGrid[cellKey(cellLat + dLat, cellLon + dLon)] ?: continue
+                for (seg in bucket) {
+                    val (dist, snappedLat, snappedLon) = projectPointOntoSegment(latitude, longitude, seg, cosLat)
+                    if (dist >= maxSnapMeters) continue
+                    if (dist < bestAnyDist) {
+                        bestAnyDist = dist
+                        bestAny = snappedLat to snappedLon
+                    }
+                    if (bearingDeg != null && dist < bestAlignedDist) {
+                        val segBearing = segmentBearingDeg(seg, cosLat)
+                        if (bidirectionalAngleDiff(bearingDeg.toDouble(), segBearing) <= MAX_BEARING_DIFF_DEG) {
+                            bestAlignedDist = dist
+                            bestAligned = snappedLat to snappedLon
+                        }
+                    }
+                }
+            }
+        }
+        return bestAligned ?: bestAny
+    }
+
+    /**
      * Download all `maxspeed`-tagged roads within [bounds] from Overpass API
      * and save them under [regionKey] without overwriting other cached regions.
      */
@@ -169,9 +215,15 @@ internal class OfflineSpeedLimitStore(
             ensureLoaded()
             val spanDeg = max(bounds.maxLat - bounds.minLat, bounds.maxLon - bounds.minLon)
             val timeoutSec = if (spanDeg > 1.0) 50 else 35
+            val highwayFilter =
+                if (spanDeg > 5.0) {
+                    "[\"highway\"~\"^(motorway|trunk|primary|secondary)(_link)?$\"]"
+                } else {
+                    "[\"highway\"]"
+                }
             val query =
                 "[out:json][timeout:$timeoutSec];" +
-                    "way[\"highway\"][\"maxspeed\"]" +
+                    "way$highwayFilter[\"maxspeed\"]" +
                     "(${bounds.minLat},${bounds.minLon},${bounds.maxLat},${bounds.maxLon});" +
                     "out geom;"
             val body = FormBody.Builder().add("data", query).build()
@@ -562,6 +614,25 @@ private fun cellKey(
     latCell: Int,
     lonCell: Int,
 ): Long = (latCell.toLong() shl 32) or (lonCell.toLong() and 0xFFFF_FFFFL)
+
+private fun projectPointOntoSegment(
+    lat: Double,
+    lon: Double,
+    seg: SpeedLimitSegment,
+    cosLat: Double,
+): Triple<Double, Double, Double> {
+    val px = (lon - seg.lon1) * METERS_PER_DEG_LAT * cosLat
+    val py = (lat - seg.lat1) * METERS_PER_DEG_LAT
+    val dx = (seg.lon2 - seg.lon1) * METERS_PER_DEG_LAT * cosLat
+    val dy = (seg.lat2 - seg.lat1) * METERS_PER_DEG_LAT
+    val lenSq = dx * dx + dy * dy
+    if (lenSq <= 1e-6) return Triple(hypot(px, py), seg.lat1, seg.lon1)
+    val t = ((px * dx + py * dy) / lenSq).coerceIn(0.0, 1.0)
+    val dist = hypot(px - t * dx, py - t * dy)
+    val snappedLat = seg.lat1 + t * (seg.lat2 - seg.lat1)
+    val snappedLon = seg.lon1 + t * (seg.lon2 - seg.lon1)
+    return Triple(dist, snappedLat, snappedLon)
+}
 
 private fun pointToSegmentMeters(
     lat: Double,

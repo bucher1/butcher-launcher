@@ -16,7 +16,9 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
@@ -47,7 +49,7 @@ private const val CONNECT_TIMEOUT_SECONDS = 8L
 private const val READ_TIMEOUT_SECONDS = 15L
 private const val CALL_TIMEOUT_SECONDS = 25L
 private const val MIN_SUCCESS_RATIO = 0.90
-private const val MAX_CACHE_BYTES = 750L * 1024L * 1024L
+internal const val MAX_CACHE_BYTES = 750L * 1024L * 1024L
 private const val EVICT_CHECK_INTERVAL = 200
 
 /** Snapshot of an entry stored on disk. */
@@ -84,11 +86,13 @@ internal data class OfflineMapCacheMetadata(
     val tileHost: String = "",
     val tileTemplate: String = "",
     val bahrainCached: Boolean = false,
+    val cachedRegions: Set<String> = emptySet(),
     val customBounds: GeoBounds? = null,
     val lastCheckedEpochMs: Long = 0L,
     val lastUpdatedEpochMs: Long = 0L,
 ) {
-    val hasCachedRegion: Boolean get() = bahrainCached || customBounds != null
+    val hasCachedRegion: Boolean
+        get() = bahrainCached || cachedRegions.isNotEmpty() || customBounds != null
 }
 
 /** Result of fetching a remote OpenFreeMap `/planet` TileJSON into memory. */
@@ -284,10 +288,21 @@ internal class OfflineMapTileCache(
                         null
                     }
                 }
+            val rawRegions =
+                root["cachedRegions"]
+                    ?.jsonArray
+                    ?.mapNotNull { it.jsonPrimitive.content.takeIf { s -> s.isNotBlank() } }
+                    ?.toSet()
+                    .orEmpty()
+            val bahrainFlag =
+                root["bahrainCached"]?.jsonPrimitive?.booleanOrNull == true ||
+                    GccRegion.BAHRAIN.id in rawRegions
+            val normalizedRegions = if (bahrainFlag) rawRegions + GccRegion.BAHRAIN.id else rawRegions
             OfflineMapCacheMetadata(
                 tileHost = root["tileHost"]?.jsonPrimitive?.content.orEmpty(),
                 tileTemplate = root["tileTemplate"]?.jsonPrimitive?.content.orEmpty(),
-                bahrainCached = root["bahrainCached"]?.jsonPrimitive?.booleanOrNull == true,
+                bahrainCached = bahrainFlag,
+                cachedRegions = normalizedRegions,
                 customBounds = bounds,
                 lastCheckedEpochMs = root["lastCheckedEpochMs"]?.jsonPrimitive?.longOrNull ?: 0L,
                 lastUpdatedEpochMs = root["lastUpdatedEpochMs"]?.jsonPrimitive?.longOrNull ?: 0L,
@@ -305,7 +320,13 @@ internal class OfflineMapTileCache(
             buildJsonObject {
                 put("tileHost", meta.tileHost)
                 put("tileTemplate", meta.tileTemplate)
-                put("bahrainCached", meta.bahrainCached)
+                put("bahrainCached", meta.bahrainCached || GccRegion.BAHRAIN.id in meta.cachedRegions)
+                put(
+                    "cachedRegions",
+                    buildJsonArray {
+                        meta.cachedRegions.forEach { add(JsonPrimitive(it)) }
+                    },
+                )
                 meta.customBounds?.let { b ->
                     put(
                         "customBounds",

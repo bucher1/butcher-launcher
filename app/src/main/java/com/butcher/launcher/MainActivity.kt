@@ -56,7 +56,13 @@ class MainActivity : ComponentActivity() {
         hideSystemBarsImmersive()
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
-            ButcherTheme(themeMode = state.settings.themeMode) {
+            ButcherTheme(
+                themeMode = state.settings.themeMode,
+                autoDayNight = state.settings.autoDayNightTheme,
+                locationLat = state.location?.latitude,
+                locationLon = state.location?.longitude,
+                nowEpochMs = state.nowEpochMs,
+            ) {
                 val isDark = LocalButcherDarkTheme.current
                 LaunchedEffect(isDark) {
                     val barStyle =
@@ -97,9 +103,11 @@ class MainActivity : ComponentActivity() {
                             ),
                         )
                     },
-                    onCacheBahrain = viewModel::cacheBahrain,
+                    onCacheGccCountry = viewModel::cacheGccCountry,
+                    onRefreshGccSpeedLimits = viewModel::refreshGccSpeedLimits,
                     onCacheCurrentArea = viewModel::cacheCurrentArea,
                     onRefreshSpeedLimits = viewModel::refreshSpeedLimits,
+                    onUpdateAllNow = viewModel::updateAllNow,
                     onCancelMapCache = viewModel::cancelMapCache,
                     onClearMapCache = viewModel::clearMapCache,
                 )

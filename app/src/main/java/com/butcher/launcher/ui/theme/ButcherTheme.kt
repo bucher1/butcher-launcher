@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.butcher.launcher.core.common.isNightAtLocation
 import com.butcher.launcher.core.settings.ThemeMode
 
 internal val LocalButcherDarkTheme = staticCompositionLocalOf { true }
@@ -61,13 +62,21 @@ private val LightColors =
 @Composable
 internal fun ButcherTheme(
     themeMode: ThemeMode,
+    autoDayNight: Boolean = false,
+    locationLat: Double? = null,
+    locationLon: Double? = null,
+    nowEpochMs: Long = System.currentTimeMillis(),
     content: @Composable () -> Unit,
 ) {
     val isDark =
-        when (themeMode) {
-            ThemeMode.DARK -> true
-            ThemeMode.LIGHT -> false
-            ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        if (autoDayNight) {
+            isNightAtLocation(lat = locationLat, lon = locationLon, nowEpochMs = nowEpochMs)
+        } else {
+            when (themeMode) {
+                ThemeMode.DARK -> true
+                ThemeMode.LIGHT -> false
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
         }
     CompositionLocalProvider(LocalButcherDarkTheme provides isDark) {
         MaterialTheme(

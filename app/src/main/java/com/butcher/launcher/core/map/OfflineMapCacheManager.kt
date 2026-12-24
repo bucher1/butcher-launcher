@@ -17,22 +17,34 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val CACHE_DIR_NAME = "offline_tile_cache"
-private const val AUTO_SPEED_LIMIT_RADIUS_KM = 15.0
 private const val AUTO_UPDATE_INTERVAL_HOURS = 24L
 private val AUTO_UPDATE_INTERVAL_MS = TimeUnit.HOURS.toMillis(AUTO_UPDATE_INTERVAL_HOURS)
 
 internal enum class MapCacheTarget {
     BAHRAIN,
+    GCC_COUNTRY,
     CURRENT_AREA,
 }
 
+private data class PendingPrefetch(
+    val tileHost: String,
+    val bounds: GeoBounds,
+    val maxZoom: Int,
+    val target: MapCacheTarget,
+    val regionId: String?,
+    val label: String,
+)
+
 internal data class OfflineMapCacheState(
     val stats: OfflineMapCacheStats = OfflineMapCacheStats(0, 0L),
+    val maxCacheBytes: Long = MAX_CACHE_BYTES,
     val cachingTarget: MapCacheTarget? = null,
+    val cachingLabel: String? = null,
     val progress: OfflineMapPrefetchProgress? = null,
     val lastError: String? = null,
     val autoUpdating: Boolean = false,
     val bahrainCached: Boolean = false,
+    val cachedGccRegions: Set<String> = emptySet(),
     val speedLimitsLoaded: Boolean = false,
     val speedLimitRefreshing: Boolean = false,
     val speedLimitError: String? = null,
@@ -62,6 +74,9 @@ internal class OfflineMapCacheManager private constructor(
     @Volatile
     private var speedLimitJob: Job? = null
 
+    @Volatile
+    private var interruptedPrefetch: PendingPrefetch? = null
+
     private val autoUpdateInFlight = AtomicBoolean(false)
     private val speedLimitAutoFetchInFlight = AtomicBoolean(false)
 
@@ -78,6 +93,7 @@ internal class OfflineMapCacheManager private constructor(
                 it.copy(
                     stats = stats,
                     bahrainCached = meta.bahrainCached,
+                    cachedGccRegions = meta.cachedRegions,
                     speedLimitsLoaded = hasSpeed,
                     lastUpdatedEpochMs = meta.lastUpdatedEpochMs,
                 )
@@ -86,11 +102,25 @@ internal class OfflineMapCacheManager private constructor(
     }
 
     fun cacheBahrain(tileHost: String) {
+        cacheGccCountry(tileHost = tileHost, region = GccRegion.BAHRAIN)
+    }
+
+    fun cacheGccCountry(
+        tileHost: String,
+        region: GccRegion,
+    ) {
+        val target = if (region == GccRegion.BAHRAIN) MapCacheTarget.BAHRAIN else MapCacheTarget.GCC_COUNTRY
         startPrefetch(
-            tileHost = tileHost,
-            bounds = BahrainBounds,
-            target = MapCacheTarget.BAHRAIN,
-            regionKey = REGION_BAHRAIN,
+            request =
+                PendingPrefetch(
+                    tileHost = tileHost.trimEnd('/'),
+                    bounds = region.bounds,
+                    maxZoom = region.maxZoom,
+                    target = target,
+                    regionId = region.id,
+                    label = region.displayName,
+                ),
+            alsoRefreshSpeedLimits = false,
         )
     }
 
@@ -101,11 +131,22 @@ internal class OfflineMapCacheManager private constructor(
         radiusKm: Double = DEFAULT_AREA_RADIUS_KM,
     ) {
         startPrefetch(
-            tileHost = tileHost,
-            bounds = boundsAround(lat = lat, lon = lon, radiusKm = radiusKm),
-            target = MapCacheTarget.CURRENT_AREA,
-            regionKey = REGION_CUSTOM,
+            request =
+                PendingPrefetch(
+                    tileHost = tileHost.trimEnd('/'),
+                    bounds = boundsAround(lat = lat, lon = lon, radiusKm = radiusKm),
+                    maxZoom = DEFAULT_CACHE_MAX_ZOOM,
+                    target = MapCacheTarget.CURRENT_AREA,
+                    regionId = null,
+                    label = "Current Area",
+                ),
+            alsoRefreshSpeedLimits = true,
         )
+    }
+
+    fun refreshGccSpeedLimits(region: GccRegion) {
+        val regionKey = if (region == GccRegion.BAHRAIN) REGION_BAHRAIN else "gcc_${region.id}"
+        refreshSpeedLimitsForBounds(bounds = region.bounds, regionKey = regionKey, label = region.displayName)
     }
 
     fun refreshSpeedLimitsAround(
@@ -113,15 +154,23 @@ internal class OfflineMapCacheManager private constructor(
         lon: Double,
         radiusKm: Double = DEFAULT_AREA_RADIUS_KM,
     ) {
+        refreshSpeedLimitsForBounds(
+            bounds = boundsAround(lat, lon, radiusKm),
+            regionKey = REGION_CUSTOM,
+            label = "current area",
+        )
+    }
+
+    private fun refreshSpeedLimitsForBounds(
+        bounds: GeoBounds,
+        regionKey: String,
+        label: String,
+    ) {
         speedLimitJob?.cancel()
         mutableState.update { it.copy(speedLimitRefreshing = true, speedLimitError = null) }
         speedLimitJob =
             scope.launch {
-                val ok =
-                    speedLimits.refreshBounds(
-                        bounds = boundsAround(lat, lon, radiusKm),
-                        regionKey = REGION_CUSTOM,
-                    )
+                val ok = speedLimits.refreshBounds(bounds = bounds, regionKey = regionKey)
                 mutableState.update {
                     it.copy(
                         speedLimitRefreshing = false,
@@ -130,7 +179,7 @@ internal class OfflineMapCacheManager private constructor(
                             if (ok) {
                                 null
                             } else {
-                                "Could not fetch road speed limits. Try a smaller radius or retry online."
+                                "Could not update $label speed limits. Existing offline cache kept intact."
                             },
                     )
                 }
@@ -144,7 +193,7 @@ internal class OfflineMapCacheManager private constructor(
     fun ensureSpeedLimitsAroundOnce(
         lat: Double,
         lon: Double,
-        radiusKm: Double = AUTO_SPEED_LIMIT_RADIUS_KM,
+        radiusKm: Double = DEFAULT_AREA_RADIUS_KM,
     ) {
         if (speedLimits.hasDataNear(lat, lon)) return
         if (!speedLimitAutoFetchInFlight.compareAndSet(false, true)) return
@@ -166,9 +215,10 @@ internal class OfflineMapCacheManager private constructor(
     }
 
     fun cancel() {
+        interruptedPrefetch = null
         activeJob?.cancel()
         activeJob = null
-        mutableState.update { it.copy(cachingTarget = null, progress = null) }
+        mutableState.update { it.copy(cachingTarget = null, cachingLabel = null, progress = null) }
     }
 
     fun clear() {
@@ -190,6 +240,7 @@ internal class OfflineMapCacheManager private constructor(
                     speedLimitRefreshing = false,
                     autoUpdating = false,
                     bahrainCached = false,
+                    cachedGccRegions = emptySet(),
                     speedLimitsLoaded = false,
                     lastUpdatedEpochMs = 0L,
                 )
@@ -197,10 +248,24 @@ internal class OfflineMapCacheManager private constructor(
         }
     }
 
-    fun autoUpdateIfNeeded(tileHost: String) {
+    fun autoUpdateIfNeeded(
+        tileHost: String,
+        allowHeavyDownloads: Boolean = true,
+        force: Boolean = false,
+    ) {
         val normalizedHost = tileHost.trimEnd('/')
         if (normalizedHost.isBlank()) return
+        if (!allowHeavyDownloads && !force) return
         if (activeJob?.isActive == true) return
+
+        // If a previous download was interrupted by a network drop, resume it cleanly now.
+        val pending = interruptedPrefetch
+        if (pending != null) {
+            interruptedPrefetch = null
+            startPrefetch(request = pending, alsoRefreshSpeedLimits = pending.target == MapCacheTarget.CURRENT_AREA)
+            return
+        }
+
         if (!autoUpdateInFlight.compareAndSet(false, true)) return
 
         autoUpdateJob =
@@ -210,13 +275,14 @@ internal class OfflineMapCacheManager private constructor(
                     if (!meta.hasCachedRegion) return@launch
                     val now = System.currentTimeMillis()
                     val recentlyChecked =
-                        meta.tileHost == normalizedHost &&
+                        !force &&
+                            meta.tileHost == normalizedHost &&
                             meta.lastCheckedEpochMs > 0L &&
                             now - meta.lastCheckedEpochMs < AUTO_UPDATE_INTERVAL_MS
                     if (recentlyChecked) return@launch
 
                     val remote = cache.fetchRemotePlanetOrNull(normalizedHost) ?: return@launch
-                    if (remote.tileTemplate == meta.tileTemplate && meta.tileHost == normalizedHost) {
+                    if (!force && remote.tileTemplate == meta.tileTemplate && meta.tileHost == normalizedHost) {
                         if (meta.bahrainCached && !speedLimits.hasData()) {
                             speedLimits.refreshBounds(BahrainBounds, regionKey = REGION_BAHRAIN)
                         }
@@ -228,16 +294,20 @@ internal class OfflineMapCacheManager private constructor(
                     mutableState.update { it.copy(autoUpdating = true) }
                     var committedTemplate: String? = null
                     var allRegionsSucceeded = true
-                    if (meta.bahrainCached) {
+                    val regionsToRefresh =
+                        GccRegion.entries.filter {
+                            it.id in meta.cachedRegions || (it == GccRegion.BAHRAIN && meta.bahrainCached)
+                        }
+                    for (region in regionsToRefresh) {
                         val (_, template) =
                             cache.prefetchBounds(
                                 tileHost = normalizedHost,
-                                bounds = BahrainBounds,
+                                bounds = region.bounds,
+                                maxZoom = region.maxZoom,
                                 remotePlanet = remote,
                             )
                         if (template != null) {
                             committedTemplate = template
-                            speedLimits.refreshBounds(BahrainBounds, regionKey = REGION_BAHRAIN)
                         } else {
                             allRegionsSucceeded = false
                         }
@@ -278,6 +348,7 @@ internal class OfflineMapCacheManager private constructor(
                             stats = stats,
                             autoUpdating = false,
                             bahrainCached = updatedMeta.bahrainCached,
+                            cachedGccRegions = updatedMeta.cachedRegions,
                             speedLimitsLoaded = speedLimits.hasData(),
                             lastUpdatedEpochMs = updatedMeta.lastUpdatedEpochMs,
                         )
@@ -294,16 +365,15 @@ internal class OfflineMapCacheManager private constructor(
     }
 
     private fun startPrefetch(
-        tileHost: String,
-        bounds: GeoBounds,
-        target: MapCacheTarget,
-        regionKey: String,
+        request: PendingPrefetch,
+        alsoRefreshSpeedLimits: Boolean,
     ) {
         activeJob?.cancel()
-        val normalizedHost = tileHost.trimEnd('/')
+        interruptedPrefetch = null
         mutableState.update {
             it.copy(
-                cachingTarget = target,
+                cachingTarget = request.target,
+                cachingLabel = request.label,
                 progress = OfflineMapPrefetchProgress(0, 0, 0, 0, 0),
                 lastError = null,
             )
@@ -313,31 +383,50 @@ internal class OfflineMapCacheManager private constructor(
             scope.launch {
                 try {
                     val (result, committedTemplate) =
-                        cache.prefetchBounds(tileHost = normalizedHost, bounds = bounds) { progress ->
+                        cache.prefetchBounds(
+                            tileHost = request.tileHost,
+                            bounds = request.bounds,
+                            maxZoom = request.maxZoom,
+                        ) { progress ->
                             if (activeJob === launchedJob) {
                                 mutableState.update { it.copy(progress = progress) }
                             }
                         }
                     val now = System.currentTimeMillis()
                     val existingMeta = cache.readMetadata()
+                    val updatedRegions =
+                        if (request.regionId != null) {
+                            existingMeta.cachedRegions + request.regionId
+                        } else {
+                            existingMeta.cachedRegions
+                        }
                     val updatedMeta =
                         if (committedTemplate != null) {
                             existingMeta.copy(
-                                tileHost = normalizedHost,
+                                tileHost = request.tileHost,
                                 tileTemplate = committedTemplate,
-                                bahrainCached = existingMeta.bahrainCached || target == MapCacheTarget.BAHRAIN,
+                                bahrainCached =
+                                    existingMeta.bahrainCached || request.regionId == GccRegion.BAHRAIN.id,
+                                cachedRegions = updatedRegions,
                                 customBounds =
-                                    if (target == MapCacheTarget.CURRENT_AREA) bounds else existingMeta.customBounds,
+                                    if (request.target == MapCacheTarget.CURRENT_AREA) {
+                                        request.bounds
+                                    } else {
+                                        existingMeta.customBounds
+                                    },
                                 lastCheckedEpochMs = now,
                                 lastUpdatedEpochMs = now,
                             )
                         } else {
+                            interruptedPrefetch = request
                             existingMeta
                         }
                     var speedLimitOk = true
                     if (committedTemplate != null) {
                         cache.writeMetadata(updatedMeta)
-                        speedLimitOk = speedLimits.refreshBounds(bounds, regionKey = regionKey)
+                        if (alsoRefreshSpeedLimits) {
+                            speedLimitOk = speedLimits.refreshBounds(request.bounds, regionKey = REGION_CUSTOM)
+                        }
                     }
                     val stats = cache.stats()
                     if (activeJob === launchedJob) {
@@ -345,8 +434,10 @@ internal class OfflineMapCacheManager private constructor(
                             it.copy(
                                 stats = stats,
                                 cachingTarget = null,
+                                cachingLabel = null,
                                 progress = null,
                                 bahrainCached = updatedMeta.bahrainCached,
+                                cachedGccRegions = updatedMeta.cachedRegions,
                                 speedLimitsLoaded = speedLimits.hasData(),
                                 speedLimitError =
                                     if (committedTemplate != null && !speedLimitOk) {
@@ -357,7 +448,8 @@ internal class OfflineMapCacheManager private constructor(
                                 lastUpdatedEpochMs = updatedMeta.lastUpdatedEpochMs,
                                 lastError =
                                     if (result.total == 0 || committedTemplate == null) {
-                                        "Could not download map tiles. Check internet connection."
+                                        "Network dropped during ${request.label} download. " +
+                                            "Saved tiles kept; will auto-resume on Wi-Fi."
                                     } else {
                                         null
                                     },
@@ -368,19 +460,23 @@ internal class OfflineMapCacheManager private constructor(
                     if (activeJob === launchedJob) {
                         val stats = cache.stats()
                         mutableState.update {
-                            it.copy(stats = stats, cachingTarget = null, progress = null)
+                            it.copy(stats = stats, cachingTarget = null, cachingLabel = null, progress = null)
                         }
                     }
                     throw e
                 } catch (_: Exception) {
+                    interruptedPrefetch = request
                     if (activeJob === launchedJob) {
                         val stats = cache.stats()
                         mutableState.update {
                             it.copy(
                                 stats = stats,
                                 cachingTarget = null,
+                                cachingLabel = null,
                                 progress = null,
-                                lastError = "Could not download map tiles. Check internet connection.",
+                                lastError =
+                                    "Network dropped during ${request.label} download. " +
+                                        "Saved tiles kept; will auto-resume on Wi-Fi.",
                             )
                         }
                     }

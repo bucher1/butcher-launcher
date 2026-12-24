@@ -31,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,10 +48,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,11 +61,14 @@ import androidx.core.graphics.drawable.toBitmap
 import com.butcher.launcher.R
 import com.butcher.launcher.core.apps.AppEntry
 import com.butcher.launcher.core.common.celsiusToDisplayTemp
+import com.butcher.launcher.core.map.GccRegion
 import com.butcher.launcher.core.map.OfflineMapTileCache
 import com.butcher.launcher.core.music.MusicState
 import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ButcherSettings
 import com.butcher.launcher.core.settings.ClockFormatPreference
+import com.butcher.launcher.core.settings.MAX_WIDGET_SCALE
+import com.butcher.launcher.core.settings.MIN_WIDGET_SCALE
 import com.butcher.launcher.core.weather.WeatherSnapshot
 import com.butcher.launcher.ui.drawer.AppDrawerSheet
 import com.butcher.launcher.ui.map.ButcherMapView
@@ -122,9 +128,11 @@ internal fun DashboardScreen(
     onMusicPrev: () -> Unit,
     onOpenMediaAccessSettings: () -> Unit,
     onRequestLocationPermission: () -> Unit,
-    onCacheBahrain: () -> Unit,
+    onCacheGccCountry: (GccRegion) -> Unit,
+    onRefreshGccSpeedLimits: (GccRegion) -> Unit,
     onCacheCurrentArea: (Int) -> Unit,
     onRefreshSpeedLimits: (Int) -> Unit,
+    onUpdateAllNow: () -> Unit,
     onCancelMapCache: () -> Unit,
     onClearMapCache: () -> Unit,
     modifier: Modifier = Modifier,
@@ -168,6 +176,24 @@ internal fun DashboardScreen(
             modifier = Modifier.fillMaxSize().hazeSource(hazeState),
         )
 
+        val autoHideSec = state.settings.musicAutoHideSeconds
+        var musicVisible by remember { mutableStateOf(true) }
+        LaunchedEffect(
+            state.music.isPlaying,
+            state.music.hasActiveSession,
+            state.music.hasListenerPermission,
+            state.music.title,
+            autoHideSec,
+        ) {
+            if (autoHideSec <= 0 || !state.music.hasListenerPermission || state.music.isPlaying) {
+                musicVisible = true
+            } else {
+                musicVisible = true
+                delay(autoHideSec * 1_000L)
+                musicVisible = false
+            }
+        }
+
         // 2. Butcher Graphite HUD — clean smoked glass, zero Wi-Fi/cellular/Bluetooth/GPS icons.
         BoxWithConstraints(
             modifier =
@@ -176,28 +202,34 @@ internal fun DashboardScreen(
                     .safeDrawingPadding()
                     .padding(horizontal = 20.dp, vertical = 14.dp),
         ) {
-            // Compute responsive music bar width so it never overlaps the centered dock.
+            // Compute responsive music bar width so it never overlaps the centered dock at any scale.
+            val dockScale = state.settings.dockScale.coerceIn(MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
+            val musicScale = state.settings.musicScale.coerceIn(MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
             val dockSlots = state.dockApps.size + 2
-            val estimatedDockHalfWidth = ((dockSlots * 46 + (dockSlots - 1) * 8 + 24) / 2).dp
-            val musicMaxWidth = (maxWidth / 2 - estimatedDockHalfWidth - 12.dp).coerceIn(180.dp, 380.dp)
+            val estimatedDockHalfWidth = (((dockSlots * 46 + (dockSlots - 1) * 8 + 24) / 2f) * dockScale).dp
+            val availableMusicBaseDp = (maxWidth / 2 - estimatedDockHalfWidth - 12.dp).coerceAtLeast(180.dp)
+            val musicMaxWidth = (availableMusicBaseDp / musicScale).coerceIn(160.dp, 380.dp)
 
             // Top-left: Single-line smoked glass pill (Clock · Date | Weather) + first-run GPS prompt
-            Row(
-                modifier = Modifier.align(Alignment.TopStart),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                GraphiteStatusBar(
-                    nowEpochMs = state.nowEpochMs,
-                    settings = state.settings,
-                    weather = state.weather,
-                    hazeState = hazeState,
-                )
-                if (!state.hasLocationPermission) {
-                    GraphiteLocationPromptPill(
-                        hazeState = hazeState,
-                        onRequestLocationPermission = onRequestLocationPermission,
-                    )
+            Box(modifier = Modifier.align(Alignment.TopStart)) {
+                ScaledWidget(scale = state.settings.statusBarScale) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        GraphiteStatusBar(
+                            nowEpochMs = state.nowEpochMs,
+                            settings = state.settings,
+                            weather = state.weather,
+                            hazeState = hazeState,
+                        )
+                        if (!state.hasLocationPermission) {
+                            GraphiteLocationPromptPill(
+                                hazeState = hazeState,
+                                onRequestLocationPermission = onRequestLocationPermission,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -208,46 +240,46 @@ internal fun DashboardScreen(
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.TopEnd),
             ) {
-                GraphiteMapControls(
-                    isFollowing = isFollowing,
-                    northUp = state.settings.northUp,
-                    hazeState = hazeState,
-                    onRecenter = {
-                        recenterNonce++
-                        isFollowing = true
-                    },
-                    onToggleNorthUp = {
-                        onUpdateSettings { it.copy(northUp = !it.northUp) }
-                    },
-                    onZoomIn = {
-                        onUpdateSettings { it.copy(mapZoom = (it.mapZoom + 0.5f).coerceAtMost(18.5f)) }
-                    },
-                    onZoomOut = {
-                        onUpdateSettings { it.copy(mapZoom = (it.mapZoom - 0.5f).coerceAtLeast(12f)) }
-                    },
-                )
+                ScaledWidget(scale = state.settings.mapControlsScale) {
+                    GraphiteMapControls(
+                        isFollowing = isFollowing,
+                        northUp = state.settings.northUp,
+                        hazeState = hazeState,
+                        onRecenter = {
+                            recenterNonce++
+                            isFollowing = true
+                        },
+                        onToggleNorthUp = {
+                            onUpdateSettings { it.copy(northUp = !it.northUp) }
+                        },
+                        onZoomIn = {
+                            onUpdateSettings { it.copy(mapZoom = (it.mapZoom + 0.5f).coerceAtMost(18.5f)) }
+                        },
+                        onZoomOut = {
+                            onUpdateSettings { it.copy(mapZoom = (it.mapZoom - 0.5f).coerceAtLeast(12f)) }
+                        },
+                    )
+                }
             }
 
             // Bottom-left: Compact horizontal music bar with live song timer (current & end)
-            val showMusicCard =
-                !state.settings.musicAutoHideWhenIdle ||
-                    !state.music.hasListenerPermission ||
-                    state.music.hasActiveSession
             AnimatedVisibility(
-                visible = showMusicCard,
+                visible = musicVisible,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.BottomStart),
             ) {
-                GraphiteMusicBar(
-                    music = state.music,
-                    hazeState = hazeState,
-                    maxWidth = musicMaxWidth,
-                    onPlayPause = onMusicPlayPause,
-                    onNext = onMusicNext,
-                    onPrev = onMusicPrev,
-                    onOpenMediaAccess = onOpenMediaAccessSettings,
-                )
+                ScaledWidget(scale = musicScale) {
+                    GraphiteMusicBar(
+                        music = state.music,
+                        hazeState = hazeState,
+                        maxWidth = musicMaxWidth,
+                        onPlayPause = onMusicPlayPause,
+                        onNext = onMusicNext,
+                        onPrev = onMusicPrev,
+                        onOpenMediaAccess = onOpenMediaAccessSettings,
+                    )
+                }
             }
 
             // Bottom-center: 100% Center-locked unified Stadium Speedometer Pill + Slim Floating Dock
@@ -256,20 +288,24 @@ internal fun DashboardScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                GraphiteSpeedPill(
-                    speed = state.displaySpeed,
-                    useMph = state.useMph,
-                    speedLimit = state.speedLimitDisplay,
-                    hazeState = hazeState,
-                )
-                GraphiteDockBar(
-                    dockApps = state.dockApps,
-                    monochromeIcons = state.settings.monochromeDockIcons,
-                    hazeState = hazeState,
-                    onLaunchApp = onLaunchApp,
-                    onOpenDrawer = { showDrawer = true },
-                    onOpenSettings = { showSettings = true },
-                )
+                ScaledWidget(scale = state.settings.speedometerScale) {
+                    GraphiteSpeedPill(
+                        speed = state.displaySpeed,
+                        useMph = state.useMph,
+                        speedLimit = state.speedLimitDisplay,
+                        hazeState = hazeState,
+                    )
+                }
+                ScaledWidget(scale = dockScale) {
+                    GraphiteDockBar(
+                        dockApps = state.dockApps,
+                        monochromeIcons = state.settings.monochromeDockIcons,
+                        hazeState = hazeState,
+                        onLaunchApp = onLaunchApp,
+                        onOpenDrawer = { showDrawer = true },
+                        onOpenSettings = { showSettings = true },
+                    )
+                }
             }
         }
     }
@@ -292,14 +328,30 @@ internal fun DashboardScreen(
             onResetDock = onResetDock,
             onRequestLocationPermission = onRequestLocationPermission,
             onOpenMediaAccessSettings = onOpenMediaAccessSettings,
-            onCacheBahrain = onCacheBahrain,
+            onCacheGccCountry = onCacheGccCountry,
+            onRefreshGccSpeedLimits = onRefreshGccSpeedLimits,
             onCacheCurrentArea = onCacheCurrentArea,
             onRefreshSpeedLimits = onRefreshSpeedLimits,
+            onUpdateAllNow = onUpdateAllNow,
             onCancelMapCache = onCancelMapCache,
             onClearMapCache = onClearMapCache,
             onDismiss = { showSettings = false },
         )
     }
+}
+
+@Composable
+private fun ScaledWidget(
+    scale: Float,
+    content: @Composable () -> Unit,
+) {
+    val clamped = scale.coerceIn(MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
+    val base = LocalDensity.current
+    val scaled =
+        remember(base, clamped) {
+            Density(density = base.density * clamped, fontScale = base.fontScale)
+        }
+    CompositionLocalProvider(LocalDensity provides scaled, content = content)
 }
 
 @Composable

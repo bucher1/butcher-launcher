@@ -19,13 +19,51 @@ internal data class TileCoord(
     val y: Int,
 )
 
-internal val BahrainBounds =
-    GeoBounds(
-        minLat = 25.55,
-        maxLat = 26.35,
-        minLon = 50.30,
-        maxLon = 50.85,
-    )
+internal enum class GccRegion(
+    val id: String,
+    val displayName: String,
+    val bounds: GeoBounds,
+    val maxZoom: Int,
+) {
+    BAHRAIN(
+        id = "bahrain",
+        displayName = "Bahrain",
+        bounds = GeoBounds(minLat = 25.55, maxLat = 26.35, minLon = 50.30, maxLon = 50.85),
+        maxZoom = 14,
+    ),
+    SAUDI_ARABIA(
+        id = "saudi_arabia",
+        displayName = "Saudi Arabia",
+        bounds = GeoBounds(minLat = 16.35, maxLat = 32.15, minLon = 34.50, maxLon = 55.70),
+        maxZoom = 10,
+    ),
+    UAE(
+        id = "uae",
+        displayName = "UAE",
+        bounds = GeoBounds(minLat = 22.60, maxLat = 26.10, minLon = 51.50, maxLon = 56.40),
+        maxZoom = 12,
+    ),
+    QATAR(
+        id = "qatar",
+        displayName = "Qatar",
+        bounds = GeoBounds(minLat = 24.45, maxLat = 26.20, minLon = 50.70, maxLon = 51.70),
+        maxZoom = 13,
+    ),
+    KUWAIT(
+        id = "kuwait",
+        displayName = "Kuwait",
+        bounds = GeoBounds(minLat = 28.50, maxLat = 30.15, minLon = 46.55, maxLon = 48.50),
+        maxZoom = 13,
+    ),
+    OMAN(
+        id = "oman",
+        displayName = "Oman",
+        bounds = GeoBounds(minLat = 16.60, maxLat = 26.40, minLon = 52.00, maxLon = 59.90),
+        maxZoom = 11,
+    ),
+}
+
+internal val BahrainBounds = GccRegion.BAHRAIN.bounds
 
 internal const val DEFAULT_CACHE_MIN_ZOOM = 0
 internal const val DEFAULT_CACHE_MAX_ZOOM = 14

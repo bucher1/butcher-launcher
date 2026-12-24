@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -12,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.butcher.launcher.core.common.ProcessSingleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
@@ -41,43 +43,100 @@ internal class ButcherSettingsRepository private constructor(
         dataStore.edit { prefs ->
             val next = transform(fromPreferences(prefs))
             prefs[KEY_THEME_MODE] = next.themeMode.name
+            prefs[KEY_AUTO_DAY_NIGHT] = next.autoDayNightTheme
             prefs[KEY_SPEED_UNIT] = next.speedUnit.name
             prefs[KEY_TEMP_UNIT] = next.tempUnit.name
             prefs[KEY_CLOCK_FORMAT] = next.clockFormat.name
+            prefs[KEY_WEATHER_PROVIDER] = next.weatherProvider.name
             prefs[KEY_SHOW_DATE] = next.showDateWithClock
             prefs[KEY_SHOW_WEATHER] = next.showWeather
             prefs[KEY_SHOW_SPEED_LIMIT] = next.showSpeedLimit
             prefs[KEY_SHOW_3D_BUILDINGS] = next.show3dBuildings
             prefs[KEY_NORTH_UP] = next.northUp
-            prefs[KEY_MAP_ZOOM] = next.mapZoom.coerceIn(12f, 18.5f)
-            prefs[KEY_MAP_TILT] = next.mapTiltDeg.coerceIn(0f, 60f)
-            prefs[KEY_MUSIC_AUTO_HIDE] = next.musicAutoHideWhenIdle
+            prefs[KEY_MAP_ZOOM] = safeFloat(next.mapZoom, 16.5f, 12f, 18.5f)
+            prefs[KEY_MAP_TILT] = safeFloat(next.mapTiltDeg, 52f, 0f, 60f)
+            prefs[KEY_MUSIC_AUTO_HIDE] = next.musicAutoHideSeconds > 0
+            prefs[KEY_MUSIC_AUTO_HIDE_SECONDS] = next.musicAutoHideSeconds.coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
             prefs[KEY_MONOCHROME_DOCK] = next.monochromeDockIcons
             prefs[KEY_CACHE_RADIUS_KM] = next.cacheRadiusKm.coerceIn(10, 150)
+            prefs[KEY_SCALE_STATUS] = safeFloat(next.statusBarScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
+            prefs[KEY_SCALE_SPEED] = safeFloat(next.speedometerScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
+            prefs[KEY_SCALE_DOCK] = safeFloat(next.dockScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
+            prefs[KEY_SCALE_MUSIC] = safeFloat(next.musicScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
+            prefs[KEY_SCALE_CONTROLS] = safeFloat(next.mapControlsScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
         }
+    }
+
+    suspend fun saveLastLocation(location: SavedLocation) {
+        if (!location.latitude.isFinite() || !location.longitude.isFinite()) return
+        dataStore.edit { prefs ->
+            prefs[KEY_LAST_LAT] = location.latitude
+            prefs[KEY_LAST_LON] = location.longitude
+            prefs[KEY_LAST_BEARING] = location.bearingDeg.takeIf { it.isFinite() } ?: 0f
+        }
+    }
+
+    suspend fun readLastLocation(): SavedLocation? {
+        val prefs =
+            try {
+                dataStore.data.first()
+            } catch (_: Exception) {
+                return null
+            }
+        val lat = prefs[KEY_LAST_LAT]?.takeIf { it.isFinite() } ?: return null
+        val lon = prefs[KEY_LAST_LON]?.takeIf { it.isFinite() } ?: return null
+        val bearing = prefs[KEY_LAST_BEARING]?.takeIf { it.isFinite() } ?: 0f
+        return SavedLocation(latitude = lat, longitude = lon, bearingDeg = bearing)
     }
 
     suspend fun resetAll() {
         dataStore.edit { it.clear() }
     }
 
-    private fun fromPreferences(prefs: Preferences): ButcherSettings =
-        ButcherSettings(
-            themeMode = enumOrDefault(prefs[KEY_THEME_MODE], ThemeMode.DARK),
-            speedUnit = enumOrDefault(prefs[KEY_SPEED_UNIT], SpeedUnitPreference.KMH),
-            tempUnit = enumOrDefault(prefs[KEY_TEMP_UNIT], TempUnitPreference.CELSIUS),
-            clockFormat = enumOrDefault(prefs[KEY_CLOCK_FORMAT], ClockFormatPreference.AUTO),
-            showDateWithClock = prefs[KEY_SHOW_DATE] ?: true,
-            showWeather = prefs[KEY_SHOW_WEATHER] ?: true,
-            showSpeedLimit = prefs[KEY_SHOW_SPEED_LIMIT] ?: true,
-            show3dBuildings = prefs[KEY_SHOW_3D_BUILDINGS] ?: true,
-            northUp = prefs[KEY_NORTH_UP] ?: false,
-            mapZoom = (prefs[KEY_MAP_ZOOM] ?: 16.5f).coerceIn(12f, 18.5f),
-            mapTiltDeg = (prefs[KEY_MAP_TILT] ?: 52f).coerceIn(0f, 60f),
-            musicAutoHideWhenIdle = prefs[KEY_MUSIC_AUTO_HIDE] ?: true,
-            monochromeDockIcons = prefs[KEY_MONOCHROME_DOCK] ?: true,
-            cacheRadiusKm = (prefs[KEY_CACHE_RADIUS_KM] ?: 50).coerceIn(10, 150),
+    private fun fromPreferences(prefs: Preferences): ButcherSettings {
+        val defaults = ButcherSettings()
+        val legacyAutoHide = prefs[KEY_MUSIC_AUTO_HIDE]
+        val autoHideSec =
+            prefs[KEY_MUSIC_AUTO_HIDE_SECONDS]?.coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
+                ?: if (legacyAutoHide == false) 0 else defaults.musicAutoHideSeconds
+        return ButcherSettings(
+            themeMode = enumOrDefault(prefs[KEY_THEME_MODE], defaults.themeMode),
+            autoDayNightTheme = prefs[KEY_AUTO_DAY_NIGHT] ?: defaults.autoDayNightTheme,
+            speedUnit = enumOrDefault(prefs[KEY_SPEED_UNIT], defaults.speedUnit),
+            tempUnit = enumOrDefault(prefs[KEY_TEMP_UNIT], defaults.tempUnit),
+            clockFormat = enumOrDefault(prefs[KEY_CLOCK_FORMAT], defaults.clockFormat),
+            weatherProvider = enumOrDefault(prefs[KEY_WEATHER_PROVIDER], defaults.weatherProvider),
+            showDateWithClock = prefs[KEY_SHOW_DATE] ?: defaults.showDateWithClock,
+            showWeather = prefs[KEY_SHOW_WEATHER] ?: defaults.showWeather,
+            showSpeedLimit = prefs[KEY_SHOW_SPEED_LIMIT] ?: defaults.showSpeedLimit,
+            show3dBuildings = prefs[KEY_SHOW_3D_BUILDINGS] ?: defaults.show3dBuildings,
+            northUp = prefs[KEY_NORTH_UP] ?: defaults.northUp,
+            mapZoom = safeFloat(prefs[KEY_MAP_ZOOM], defaults.mapZoom, 12f, 18.5f),
+            mapTiltDeg = safeFloat(prefs[KEY_MAP_TILT], defaults.mapTiltDeg, 0f, 60f),
+            musicAutoHideWhenIdle = autoHideSec > 0,
+            musicAutoHideSeconds = autoHideSec,
+            monochromeDockIcons = prefs[KEY_MONOCHROME_DOCK] ?: defaults.monochromeDockIcons,
+            cacheRadiusKm = (prefs[KEY_CACHE_RADIUS_KM] ?: defaults.cacheRadiusKm).coerceIn(10, 150),
+            statusBarScale =
+                safeFloat(prefs[KEY_SCALE_STATUS], defaults.statusBarScale, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE),
+            speedometerScale =
+                safeFloat(prefs[KEY_SCALE_SPEED], defaults.speedometerScale, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE),
+            dockScale = safeFloat(prefs[KEY_SCALE_DOCK], defaults.dockScale, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE),
+            musicScale = safeFloat(prefs[KEY_SCALE_MUSIC], defaults.musicScale, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE),
+            mapControlsScale =
+                safeFloat(prefs[KEY_SCALE_CONTROLS], defaults.mapControlsScale, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE),
         )
+    }
+
+    private fun safeFloat(
+        value: Float?,
+        default: Float,
+        min: Float,
+        max: Float,
+    ): Float {
+        val v = value?.takeIf { it.isFinite() } ?: default
+        return v.coerceIn(min, max)
+    }
 
     private inline fun <reified T : Enum<T>> enumOrDefault(
         raw: String?,
@@ -95,9 +154,11 @@ internal class ButcherSettingsRepository private constructor(
 
     companion object {
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        private val KEY_AUTO_DAY_NIGHT = booleanPreferencesKey("auto_day_night_theme")
         private val KEY_SPEED_UNIT = stringPreferencesKey("speed_unit")
         private val KEY_TEMP_UNIT = stringPreferencesKey("temp_unit")
         private val KEY_CLOCK_FORMAT = stringPreferencesKey("clock_format")
+        private val KEY_WEATHER_PROVIDER = stringPreferencesKey("weather_provider")
         private val KEY_SHOW_DATE = booleanPreferencesKey("show_date_with_clock")
         private val KEY_SHOW_WEATHER = booleanPreferencesKey("show_weather")
         private val KEY_SHOW_SPEED_LIMIT = booleanPreferencesKey("show_speed_limit")
@@ -106,8 +167,17 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_MAP_ZOOM = floatPreferencesKey("map_zoom")
         private val KEY_MAP_TILT = floatPreferencesKey("map_tilt_deg")
         private val KEY_MUSIC_AUTO_HIDE = booleanPreferencesKey("music_auto_hide_when_idle")
+        private val KEY_MUSIC_AUTO_HIDE_SECONDS = intPreferencesKey("music_auto_hide_seconds")
         private val KEY_MONOCHROME_DOCK = booleanPreferencesKey("monochrome_dock_icons")
         private val KEY_CACHE_RADIUS_KM = intPreferencesKey("cache_radius_km")
+        private val KEY_SCALE_STATUS = floatPreferencesKey("scale_status_bar")
+        private val KEY_SCALE_SPEED = floatPreferencesKey("scale_speedometer")
+        private val KEY_SCALE_DOCK = floatPreferencesKey("scale_dock")
+        private val KEY_SCALE_MUSIC = floatPreferencesKey("scale_music")
+        private val KEY_SCALE_CONTROLS = floatPreferencesKey("scale_map_controls")
+        private val KEY_LAST_LAT = doublePreferencesKey("last_known_lat")
+        private val KEY_LAST_LON = doublePreferencesKey("last_known_lon")
+        private val KEY_LAST_BEARING = floatPreferencesKey("last_known_bearing")
 
         private val holder = ProcessSingleton(::ButcherSettingsRepository)
 
