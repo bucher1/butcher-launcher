@@ -1,0 +1,322 @@
+package com.butcher.launcher.ui.map
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.location.Location
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.webkit.WebViewAssetLoader
+import com.butcher.launcher.BuildConfig
+import com.butcher.launcher.core.common.butcherUserAgent
+import com.butcher.launcher.core.map.OfflineMapTileCache
+import com.butcher.launcher.ui.theme.LocalButcherDarkTheme
+
+private const val TAG = "ButcherMapView"
+private const val APPASSETS_HOST = "appassets.androidplatform.net"
+private const val APPASSETS_ORIGIN = "https://$APPASSETS_HOST"
+private const val OSM_PAGE_URL = "$APPASSETS_ORIGIN/assets/web/index.html?backend=osm"
+private const val DARK_STYLE_URL = "$APPASSETS_ORIGIN/assets/map/standard-dark.json"
+private const val LIGHT_STYLE_URL = "$APPASSETS_ORIGIN/assets/map/standard-light.json"
+private const val MARKER_POS_FRACTION = 0.36f
+private const val BOTTOM_SAFE_FRACTION = 0.08f
+private val BROWSER_SCHEMES = setOf("http", "https")
+
+internal data class MapCameraParams(
+    val zoom: Float,
+    val tiltDeg: Float,
+    val northUp: Boolean,
+    val show3dBuildings: Boolean,
+)
+
+/**
+ * Full-screen MapLibre GL WebView with center-locked camera (leftSafe=0, rightSafe=0)
+ * so floating cards never shift the car chevron or speedometer off-center.
+ */
+@Composable
+internal fun ButcherMapView(
+    location: Location?,
+    camera: MapCameraParams,
+    tileCache: OfflineMapTileCache,
+    online: Boolean,
+    recenterNonce: Int,
+    onMapTouch: () -> Unit,
+    onFollowChanged: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val isDark = LocalButcherDarkTheme.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnline by rememberUpdatedState(online)
+    val currentOnFollowChanged by rememberUpdatedState(onFollowChanged)
+    val currentOnMapTouch by rememberUpdatedState(onMapTouch)
+
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var pageLoaded by remember { mutableStateOf(false) }
+    var rendererGeneration by remember { mutableIntStateOf(0) }
+
+    val styleUrl = if (isDark) DARK_STYLE_URL else LIGHT_STYLE_URL
+    val markerColor = if (isDark) "#E2E8F0" else "#1E293B"
+    val buildingColor = if (isDark) "#222730" else "#CBD5E1"
+    val allowedTileHosts =
+        remember {
+            OfflineMapTileCache.hostsFromUrls(listOf(BuildConfig.MAP_TILE_HOST))
+        }
+
+    DisposableEffect(lifecycleOwner, webViewRef) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                val view = webViewRef ?: return@LifecycleEventObserver
+                when (event) {
+                    Lifecycle.Event.ON_START -> {
+                        view.onResume()
+                        view.evaluateJavascript("window.onHostResume && window.onHostResume()", null)
+                    }
+
+                    Lifecycle.Event.ON_STOP -> {
+                        view.onPause()
+                    }
+
+                    else -> Unit
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(pageLoaded, styleUrl, webViewRef) {
+        val view = webViewRef ?: return@LaunchedEffect
+        if (!pageLoaded) return@LaunchedEffect
+        view.evaluateJavascript(
+            "window.setStyleUrl && window.setStyleUrl('$styleUrl','','','','','','','','',false)",
+            null,
+        )
+    }
+
+    LaunchedEffect(pageLoaded, camera.show3dBuildings, buildingColor, webViewRef) {
+        val view = webViewRef ?: return@LaunchedEffect
+        if (!pageLoaded) return@LaunchedEffect
+        view.evaluateJavascript(
+            "window.setFeatures && window.setFeatures(${camera.show3dBuildings}, false, '$buildingColor')",
+            null,
+        )
+    }
+
+    LaunchedEffect(pageLoaded, camera.northUp, webViewRef) {
+        val view = webViewRef ?: return@LaunchedEffect
+        if (!pageLoaded) return@LaunchedEffect
+        view.evaluateJavascript(
+            "window.setNorthUp && window.setNorthUp(${camera.northUp})",
+            null,
+        )
+    }
+
+    LaunchedEffect(pageLoaded, recenterNonce, webViewRef) {
+        val view = webViewRef ?: return@LaunchedEffect
+        if (!pageLoaded || recenterNonce == 0) return@LaunchedEffect
+        view.evaluateJavascript("window.setFollow && window.setFollow(true)", null)
+    }
+
+    LaunchedEffect(pageLoaded, location, camera.zoom, camera.tiltDeg, markerColor, webViewRef) {
+        val view = webViewRef ?: return@LaunchedEffect
+        val fix = location ?: return@LaunchedEffect
+        if (!pageLoaded) return@LaunchedEffect
+        val bearing = if (fix.hasBearing()) fix.bearing else 0f
+        // leftSafe = 0f, rightSafe = 0f guarantees the car chevron stays 100% centered on screen.
+        val script =
+            "window.updateCamera && window.updateCamera(" +
+                "${fix.latitude}, ${fix.longitude}, $bearing, ${camera.zoom}, ${camera.tiltDeg}, " +
+                "$MARKER_POS_FRACTION, $BOTTOM_SAFE_FRACTION, 0, 0, '$markerColor')"
+        view.evaluateJavascript(script, null)
+    }
+
+    Box(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        currentOnMapTouch()
+                    }
+                },
+    ) {
+        key(rendererGeneration) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    val mainHandler = Handler(Looper.getMainLooper())
+                    val assetLoader =
+                        WebViewAssetLoader
+                            .Builder()
+                            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(ctx))
+                            .build()
+                    val bridge =
+                        ButcherMapBridge(
+                            initialStyle = styleUrl,
+                            onFollow = { following ->
+                                mainHandler.post { currentOnFollowChanged(following) }
+                            },
+                        )
+                    val client =
+                        ButcherMapWebViewClient(
+                            context = ctx,
+                            assetLoader = assetLoader,
+                            tileCache = tileCache,
+                            allowedTileHosts = allowedTileHosts,
+                            isOnline = { currentOnline },
+                            onPageLoaded = { pageLoaded = true },
+                            onRendererDeath = {
+                                pageLoaded = false
+                                webViewRef = null
+                                rendererGeneration++
+                            },
+                        )
+                    createConfiguredWebView(ctx, client, bridge).also { webViewRef = it }
+                },
+                onRelease = { view ->
+                    if (webViewRef === view) webViewRef = null
+                    pageLoaded = false
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.destroy()
+                },
+            )
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private fun createConfiguredWebView(
+    context: Context,
+    client: ButcherMapWebViewClient,
+    bridge: ButcherMapBridge,
+): WebView =
+    WebView(context).apply {
+        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        defaultFocusHighlightEnabled = false
+        isFocusable = false
+        isFocusableInTouchMode = false
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.offscreenPreRaster = true
+        settings.userAgentString = settings.userAgentString + " " + butcherUserAgent
+        webViewClient = client
+        addJavascriptInterface(bridge, "butcherBridge")
+        loadUrl(OSM_PAGE_URL)
+    }
+
+private class ButcherMapBridge(
+    private val initialStyle: String,
+    private val onFollow: (Boolean) -> Unit,
+) {
+    @JavascriptInterface
+    fun tileHost(): String = BuildConfig.MAP_TILE_HOST
+
+    @JavascriptInterface
+    fun terrainTileJsonUrl(): String = BuildConfig.MAP_TERRAIN_TILEJSON_URL
+
+    @JavascriptInterface
+    fun initialStyleUrl(): String = initialStyle
+
+    @JavascriptInterface
+    fun onMapEvent(
+        kind: String,
+        detail: String,
+    ) {
+        when (kind) {
+            "follow" -> onFollow(detail.equals("true", ignoreCase = true))
+            "fatal", "error" -> Log.w(TAG, "Map event [$kind]: $detail")
+            else -> Unit
+        }
+    }
+}
+
+private class ButcherMapWebViewClient(
+    private val context: Context,
+    private val assetLoader: WebViewAssetLoader,
+    private val tileCache: OfflineMapTileCache,
+    private val allowedTileHosts: Set<String>,
+    private val isOnline: () -> Boolean,
+    private val onPageLoaded: () -> Unit,
+    private val onRendererDeath: () -> Unit,
+) : androidx.webkit.WebViewClientCompat() {
+    override fun shouldOverrideUrlLoading(
+        view: WebView,
+        request: WebResourceRequest,
+    ): Boolean {
+        if (request.url.host == APPASSETS_HOST) return false
+        if (request.isForMainFrame && request.hasGesture() && request.url.scheme in BROWSER_SCHEMES) {
+            try {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, request.url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            } catch (_: Exception) {
+                Log.w(TAG, "No activity for ${request.url.scheme}: link")
+            }
+        }
+        return true
+    }
+
+    override fun shouldInterceptRequest(
+        view: WebView,
+        request: WebResourceRequest,
+    ): WebResourceResponse? =
+        assetLoader.shouldInterceptRequest(request.url)
+            ?: tileCache
+                .takeIf { request.method.equals("GET", ignoreCase = true) }
+                ?.interceptOrNull(
+                    url = request.url.toString(),
+                    allowedHosts = allowedTileHosts,
+                    online = isOnline(),
+                )
+
+    override fun onPageFinished(
+        view: WebView,
+        url: String,
+    ) {
+        onPageLoaded()
+    }
+
+    override fun onRenderProcessGone(
+        view: WebView,
+        detail: RenderProcessGoneDetail,
+    ): Boolean {
+        Log.w(TAG, "WebView renderer gone (crashed=${detail.didCrash()}), rebuilding")
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.destroy()
+        onRendererDeath()
+        return true
+    }
+}

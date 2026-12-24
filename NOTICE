@@ -1,0 +1,14 @@
+Butcher Launcher
+Copyright 2026 Butcher Launcher Contributors
+
+This product includes software developed by and adapted from:
+
+- Femto Car Launcher (https://github.com/seijikohara/femto-car-launcher)
+  Licensed under the Apache License, Version 2.0.
+  Adapted components: MapLibre GL webmap bridge & follow-camera engine,
+  GPS intake/sanity filtering, offline OpenFreeMap tile cache, and Overpass
+  speed-limit spatial lookup engine.
+
+- OpenFreeMap & OpenStreetMap contributors (ODbL)
+- MapLibre GL JS (BSD-3-Clause)
+- MET Norway Locationforecast API (CC BY 4.0)

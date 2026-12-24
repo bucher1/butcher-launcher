@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Butcher Launcher</string>
+    <string name="music_listener_label">Butcher Launcher Media Control</string>
+    <string name="unit_kmh">km/h</string>
+    <string name="unit_mph">mph</string>
+    <string name="settings_title">Settings</string>
+    <string name="drawer_title">Apps</string>
+    <string name="drawer_search_hint">Search apps…</string>
+    <string name="music_grant_access">Enable media access</string>
+    <string name="music_idle">No media playing</string>
+    <string name="map_recenter">Recenter</string>
+    <string name="map_north_up">North up</string>
+    <string name="map_heading_up">Heading up</string>
+    <string name="map_zoom_in">Zoom in</string>
+    <string name="map_zoom_out">Zoom out</string>
+    <string name="cache_bahrain">Cache Bahrain</string>
+    <string name="cache_current_area">Cache current area (%1$d km)</string>
+    <string name="cache_clear">Clear offline cache</string>
+    <string name="cache_cancel">Cancel</string>
+    <plurals name="cache_file_count">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+</resources>

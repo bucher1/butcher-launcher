@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    // ES2022 is within Chromium 101, the floor build.target enforces
+    // (vite.config.ts); that target, not this one, decides the shipped syntax.
+    // This target only governs type-checking.
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    // Lets style.ts import the shared map-recolor-data.json (the recolour-rule
+    // data SSOT; TypeScript is its only consumer). Vite bundles the JSON; this
+    // types the import.
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    // The page runs in a WebView, not Node: no "node" types here, so a Node
+    // global (process, Buffer, require) in src fails the type-check.
+    // vite.config.ts runs in Node and is checked by tsconfig.node.json.
+    "types": ["vite/client"]
+  },
+  "include": ["src"]
+}

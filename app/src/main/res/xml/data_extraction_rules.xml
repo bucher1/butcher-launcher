@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="offline_tile_cache/" />
+        <exclude domain="file" path="offline_speed_limits/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="offline_tile_cache/" />
+        <exclude domain="file" path="offline_speed_limits/" />
+    </device-transfer>
+</data-extraction-rules>
