@@ -561,32 +561,35 @@ private fun GraphiteMusicBar(
                     0f
                 }
 
+            val compact = maxWidth < 250.dp
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = if (compact) 10.dp else 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 12.dp),
             ) {
-                if (artworkBitmap != null) {
-                    Image(
-                        bitmap = artworkBitmap,
-                        contentDescription = music.title,
-                        modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)),
-                    )
-                } else {
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Lucide.Music,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
+                if (!compact) {
+                    if (artworkBitmap != null) {
+                        Image(
+                            bitmap = artworkBitmap,
+                            contentDescription = music.title,
+                            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)),
                         )
+                    } else {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Lucide.Music,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
 
@@ -617,13 +620,15 @@ private fun GraphiteMusicBar(
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onPrev, modifier = Modifier.size(38.dp)) {
-                                Icon(
-                                    imageVector = Lucide.SkipBack,
-                                    contentDescription = "Previous",
-                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(16.dp),
-                                )
+                            if (!compact) {
+                                IconButton(onClick = onPrev, modifier = Modifier.size(38.dp)) {
+                                    Icon(
+                                        imageVector = Lucide.SkipBack,
+                                        contentDescription = "Previous",
+                                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                             IconButton(onClick = onPlayPause, modifier = Modifier.size(40.dp)) {
                                 Icon(

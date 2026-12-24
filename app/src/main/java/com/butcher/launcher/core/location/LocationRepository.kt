@@ -140,12 +140,11 @@ internal class LocationRepository private constructor(
                     val cached = manager.getLastKnownLocation(provider)
                     if (cached != null && isRealCoordinate(cached.latitude, cached.longitude)) {
                         val current = bestSeed
+                        val isGps = cached.provider == LocationManager.GPS_PROVIDER
+                        val currentIsGps = current?.provider == LocationManager.GPS_PROVIDER
                         if (current == null ||
-                            (
-                                cached.provider == LocationManager.GPS_PROVIDER &&
-                                    current.provider != LocationManager.GPS_PROVIDER
-                            ) ||
-                            cached.elapsedRealtimeNanos > current.elapsedRealtimeNanos
+                            (isGps && !currentIsGps) ||
+                            (isGps == currentIsGps && cached.elapsedRealtimeNanos > current.elapsedRealtimeNanos)
                         ) {
                             bestSeed = cached
                         }

@@ -481,10 +481,11 @@
       ],
       "layout": {
         "line-cap": "round",
-        "line-join": "round"
+        "line-join": "round",
+        "visibility": "none"
       },
       "paint": {
-        "line-color": "hsl(0,0%,88%)",
+        "line-color": "#CBD5E1",
         "line-opacity": 1,
         "line-width": [
           "interpolate",
@@ -591,8 +592,8 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "rgba(255, 255, 255, 1)",
-        "line-opacity": 1,
+        "line-color": "#DCE3EC",
+        "line-opacity": 0.75,
         "line-width": [
           "interpolate",
           [
@@ -2042,33 +2043,18 @@
       "layout": {
         "symbol-placement": "line",
         "text-field": [
-          "case",
+          "coalesce",
           [
-            "has",
+            "get",
+            "name:latin"
+          ],
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
             "name:nonlatin"
-          ],
-          [
-            "concat",
-            [
-              "get",
-              "name:latin"
-            ],
-            " ",
-            [
-              "get",
-              "name:nonlatin"
-            ]
-          ],
-          [
-            "coalesce",
-            [
-              "get",
-              "name_en"
-            ],
-            [
-              "get",
-              "name"
-            ]
           ]
         ],
         "text-font": [
@@ -2133,33 +2119,18 @@
       "layout": {
         "symbol-placement": "line",
         "text-field": [
-          "case",
+          "coalesce",
           [
-            "has",
+            "get",
+            "name:latin"
+          ],
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
             "name:nonlatin"
-          ],
-          [
-            "concat",
-            [
-              "get",
-              "name:latin"
-            ],
-            " ",
-            [
-              "get",
-              "name:nonlatin"
-            ]
-          ],
-          [
-            "coalesce",
-            [
-              "get",
-              "name_en"
-            ],
-            [
-              "get",
-              "name"
-            ]
           ]
         ],
         "text-font": [
@@ -2211,33 +2182,18 @@
       "layout": {
         "symbol-placement": "line",
         "text-field": [
-          "case",
+          "coalesce",
           [
-            "has",
+            "get",
+            "name:latin"
+          ],
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
             "name:nonlatin"
-          ],
-          [
-            "concat",
-            [
-              "get",
-              "name:latin"
-            ],
-            " ",
-            [
-              "get",
-              "name:nonlatin"
-            ]
-          ],
-          [
-            "coalesce",
-            [
-              "get",
-              "name_en"
-            ],
-            [
-              "get",
-              "name"
-            ]
           ]
         ],
         "text-font": [
