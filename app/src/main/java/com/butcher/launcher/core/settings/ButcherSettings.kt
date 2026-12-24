@@ -38,10 +38,10 @@ internal data class ButcherSettings(
     val showSpeedLimit: Boolean = true,
     val show3dBuildings: Boolean = true,
     val northUp: Boolean = false,
-    val mapZoom: Float = 15.5f,
-    val mapTiltDeg: Float = 45f,
+    val mapZoom: Float = 16.5f,
+    val mapTiltDeg: Float = 52f,
     val musicAutoHideWhenIdle: Boolean = true,
-    val monochromeDockIcons: Boolean = false,
+    val monochromeDockIcons: Boolean = true,
     val cacheRadiusKm: Int = 50,
 ) {
     fun resolveUseMph(locale: Locale = Locale.getDefault()): Boolean =

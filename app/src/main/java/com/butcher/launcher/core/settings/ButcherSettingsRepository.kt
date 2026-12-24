@@ -72,10 +72,10 @@ internal class ButcherSettingsRepository private constructor(
             showSpeedLimit = prefs[KEY_SHOW_SPEED_LIMIT] ?: true,
             show3dBuildings = prefs[KEY_SHOW_3D_BUILDINGS] ?: true,
             northUp = prefs[KEY_NORTH_UP] ?: false,
-            mapZoom = (prefs[KEY_MAP_ZOOM] ?: 15.5f).coerceIn(12f, 18.5f),
-            mapTiltDeg = (prefs[KEY_MAP_TILT] ?: 45f).coerceIn(0f, 60f),
+            mapZoom = (prefs[KEY_MAP_ZOOM] ?: 16.5f).coerceIn(12f, 18.5f),
+            mapTiltDeg = (prefs[KEY_MAP_TILT] ?: 52f).coerceIn(0f, 60f),
             musicAutoHideWhenIdle = prefs[KEY_MUSIC_AUTO_HIDE] ?: true,
-            monochromeDockIcons = prefs[KEY_MONOCHROME_DOCK] ?: false,
+            monochromeDockIcons = prefs[KEY_MONOCHROME_DOCK] ?: true,
             cacheRadiusKm = (prefs[KEY_CACHE_RADIUS_KM] ?: 50).coerceIn(10, 150),
         )
 

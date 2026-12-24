@@ -10,6 +10,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.butcher.launcher.ui.dashboard.DashboardScreen
 import com.butcher.launcher.ui.dashboard.HomeViewModel
@@ -34,9 +37,23 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            hideSystemBarsImmersive()
+        }
+    }
+
+    private fun hideSystemBarsImmersive() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        hideSystemBarsImmersive()
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             ButcherTheme(themeMode = state.settings.themeMode) {
@@ -52,6 +69,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+                    hideSystemBarsImmersive()
                 }
                 DashboardScreen(
                     state = state,

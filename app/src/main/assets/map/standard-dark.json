@@ -574,8 +574,8 @@
         "visibility": "visible"
       },
       "paint": {
-        "line-color": "#60656c",
-        "line-opacity": 0.9,
+        "line-color": "#343A44",
+        "line-opacity": 0.85,
         "line-width": {
           "base": 1.55,
           "stops": [
@@ -680,14 +680,14 @@
             "class"
           ],
           "trunk",
-          "#9a7c48",
+          "#7C8594",
           "primary",
-          "#8a7550",
+          "#66707E",
           "secondary",
-          "#70757c",
+          "#525A66",
           "tertiary",
-          "#6a6f76",
-          "#6a6f76"
+          "#454C57",
+          "#454C57"
         ],
         "line-width": {
           "base": 1.3,
@@ -832,7 +832,7 @@
         "visibility": "visible"
       },
       "paint": {
-        "line-color": "#b0844a",
+        "line-color": "#8F98A6",
         "line-width": {
           "base": 1.4,
           "stops": [
@@ -956,7 +956,7 @@
         "visibility": "visible"
       },
       "paint": {
-        "line-color": "#8a6a3c",
+        "line-color": "#6A7380",
         "line-width": {
           "base": 1.4,
           "stops": [

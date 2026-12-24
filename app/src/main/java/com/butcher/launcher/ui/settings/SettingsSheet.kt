@@ -291,8 +291,8 @@ private fun ColumnScope.AppearanceTab(
         onSelect = { mode -> onUpdateSettings { it.copy(themeMode = mode) } },
     )
     SettingSwitchRow(
-        title = "Monochrome Dock Icons",
-        subtitle = "Style dock app icons in understated silver-gray",
+        title = "Minimal Outline Dock Icons",
+        subtitle = "Use sleek silver-gray vector icons instead of colorful app icons",
         checked = settings.monochromeDockIcons,
         onCheckedChange = { enabled -> onUpdateSettings { it.copy(monochromeDockIcons = enabled) } },
     )

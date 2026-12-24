@@ -15,7 +15,7 @@ internal val LocalButcherDarkTheme = staticCompositionLocalOf { true }
 // Butcher Graphite OEM palette — calm smoked charcoal-gray glass, silver highlights, zero neon.
 internal val GraphiteGlassDark = Color(0xFF1A1D23)
 internal val GraphiteGlassLight = Color(0xFFF8FAFC)
-internal val GraphiteHairlineDark = Color(0x26FFFFFF)
+internal val GraphiteHairlineDark = Color(0x30FFFFFF)
 internal val GraphiteHairlineLight = Color(0x1F0F172A)
 internal val GraphiteMutedDark = Color(0xFF9CA3AF)
 internal val GraphiteMutedLight = Color(0xFF475569)

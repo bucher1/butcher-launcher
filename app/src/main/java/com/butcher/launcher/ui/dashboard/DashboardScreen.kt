@@ -43,8 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -74,6 +72,7 @@ import com.butcher.launcher.ui.theme.GraphiteHairlineDark
 import com.butcher.launcher.ui.theme.GraphiteHairlineLight
 import com.butcher.launcher.ui.theme.LocalButcherDarkTheme
 import com.butcher.launcher.ui.theme.butcherGlass
+import com.composables.icons.lucide.Car
 import com.composables.icons.lucide.Cloud
 import com.composables.icons.lucide.CloudDrizzle
 import com.composables.icons.lucide.CloudFog
@@ -81,14 +80,18 @@ import com.composables.icons.lucide.CloudLightning
 import com.composables.icons.lucide.CloudRain
 import com.composables.icons.lucide.CloudSnow
 import com.composables.icons.lucide.CloudSun
+import com.composables.icons.lucide.Compass
+import com.composables.icons.lucide.Globe
 import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.LocateFixed
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MessageSquare
 import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Moon
 import com.composables.icons.lucide.Music
 import com.composables.icons.lucide.Navigation
 import com.composables.icons.lucide.Pause
+import com.composables.icons.lucide.Phone
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Settings
@@ -176,7 +179,7 @@ internal fun DashboardScreen(
             // Compute responsive music bar width so it never overlaps the centered dock.
             val dockSlots = state.dockApps.size + 2
             val estimatedDockHalfWidth = ((dockSlots * 46 + (dockSlots - 1) * 8 + 24) / 2).dp
-            val musicMaxWidth = (maxWidth / 2 - estimatedDockHalfWidth - 12.dp).coerceIn(180.dp, 350.dp)
+            val musicMaxWidth = (maxWidth / 2 - estimatedDockHalfWidth - 12.dp).coerceIn(180.dp, 380.dp)
 
             // Top-left: Single-line smoked glass pill (Clock · Date | Weather) + first-run GPS prompt
             Row(
@@ -565,7 +568,7 @@ private fun GraphiteMusicBar(
             Row(
                 modifier = Modifier.padding(horizontal = if (compact) 10.dp else 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
             ) {
                 if (!compact) {
                     if (artworkBitmap != null) {
@@ -656,33 +659,31 @@ private fun GraphiteMusicBar(
                         trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f),
                         modifier = Modifier.fillMaxWidth().height(8.dp),
                     )
-                    if (hasDuration) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = formatSongTime(currentPosMs),
-                                style =
-                                    TextStyle(
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        fontFeatureSettings = "tnum",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    ),
-                            )
-                            Text(
-                                text = formatSongTime(music.durationMs),
-                                style =
-                                    TextStyle(
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        fontFeatureSettings = "tnum",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    ),
-                            )
-                        }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = formatSongTime(currentPosMs),
+                            style =
+                                TextStyle(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    fontFeatureSettings = "tnum",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                        )
+                        Text(
+                            text = if (hasDuration) formatSongTime(music.durationMs) else "LIVE",
+                            style =
+                                TextStyle(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    fontFeatureSettings = "tnum",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                        )
                     }
                 }
             }
@@ -769,10 +770,18 @@ private fun GraphiteMapControls(
             )
         }
         IconButton(onClick = onZoomIn) {
-            Icon(imageVector = Lucide.Plus, contentDescription = stringResource(R.string.map_zoom_in))
+            Icon(
+                imageVector = Lucide.Plus,
+                contentDescription = stringResource(R.string.map_zoom_in),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
         }
         IconButton(onClick = onZoomOut) {
-            Icon(imageVector = Lucide.Minus, contentDescription = stringResource(R.string.map_zoom_out))
+            Icon(
+                imageVector = Lucide.Minus,
+                contentDescription = stringResource(R.string.map_zoom_out),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }
@@ -787,14 +796,6 @@ private fun GraphiteDockBar(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val grayscaleFilter =
-        remember(monochromeIcons) {
-            if (monochromeIcons) {
-                ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-            } else {
-                null
-            }
-        }
     Row(
         modifier =
             modifier
@@ -807,34 +808,42 @@ private fun GraphiteDockBar(
             Icon(
                 imageVector = Lucide.LayoutGrid,
                 contentDescription = stringResource(R.string.drawer_title),
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                 modifier = Modifier.size(20.dp),
             )
         }
         dockApps.forEach { app ->
-            val iconBitmap =
-                remember(app.packageName, app.activityName) {
-                    try {
-                        app.icon?.toBitmap(width = 72, height = 72)?.asImageBitmap()
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
             IconButton(onClick = { onLaunchApp(app) }, modifier = Modifier.size(46.dp)) {
-                if (iconBitmap != null) {
-                    Image(
-                        bitmap = iconBitmap,
+                if (monochromeIcons) {
+                    Icon(
+                        imageVector = outlineIconForApp(app),
                         contentDescription = app.label,
-                        colorFilter = grayscaleFilter,
-                        modifier = Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)),
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                        modifier = Modifier.size(20.dp),
                     )
                 } else {
-                    Text(
-                        text = app.label.take(1).uppercase(),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Light,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    val iconBitmap =
+                        remember(app.packageName, app.activityName) {
+                            try {
+                                app.icon?.toBitmap(width = 72, height = 72)?.asImageBitmap()
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                    if (iconBitmap != null) {
+                        Image(
+                            bitmap = iconBitmap,
+                            contentDescription = app.label,
+                            modifier = Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = outlineIconForApp(app),
+                            contentDescription = app.label,
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
@@ -876,6 +885,26 @@ private fun GraphiteLocationPromptPill(
             fontWeight = FontWeight.Normal,
             color = MaterialTheme.colorScheme.onSurface,
         )
+    }
+}
+
+private fun outlineIconForApp(app: AppEntry): ImageVector {
+    val id = "${app.packageName} ${app.label}".lowercase(Locale.US)
+    return when {
+        "maps" in id || "waze" in id || "nav" in id || "osmand" in id || "sygic" in id -> Lucide.Navigation
+
+        "dialer" in id || "phone" in id || "telecom" in id || "contact" in id -> Lucide.Phone
+
+        "music" in id || "spotify" in id || "youtube" in id || "audio" in id ||
+            "soundcloud" in id || "tidal" in id || "podcast" in id || "radio" in id -> Lucide.Music
+
+        "chrome" in id || "browser" in id || "firefox" in id || "opera" in id || "edge" in id -> Lucide.Globe
+
+        "whatsapp" in id || "telegram" in id || "message" in id || "sms" in id || "mms" in id -> Lucide.MessageSquare
+
+        "car" in id || "obd" in id || "torque" in id || "hvac" in id || "auto" in id -> Lucide.Car
+
+        else -> Lucide.Compass
     }
 }
 

@@ -90,7 +90,7 @@ internal fun ButcherMapView(
 
     val styleUrl = if (isDark) DARK_STYLE_URL else LIGHT_STYLE_URL
     val markerColor = if (isDark) "#E2E8F0" else "#1E293B"
-    val buildingColor = if (isDark) "#222730" else "#CBD5E1"
+    val buildingColor = if (isDark) "#2A313D" else "#CBD5E1"
     val allowedTileHosts =
         remember {
             OfflineMapTileCache.hostsFromUrls(listOf(BuildConfig.MAP_TILE_HOST))
