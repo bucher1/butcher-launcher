@@ -3,6 +3,7 @@ name: Build APK
 on:
   push:
     branches: [main, develop]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -24,7 +25,11 @@ jobs:
         run: |
           CODE=$((10 + ${{ github.run_number }}))
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
-          echo "name=0.2.$CODE" >> "$GITHUB_OUTPUT"
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "name=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=0.2.$CODE" >> "$GITHUB_OUTPUT"
+          fi
       - name: Assemble Debug APK (fixed keystore)
         env:
           VERSION_CODE: ${{ steps.ver.outputs.code }}
@@ -39,6 +44,7 @@ jobs:
           name: butcher-launcher-apk
           path: butcher-launcher.apk
       - name: Publish to latest release
+        if: github.ref_type != 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -48,4 +54,20 @@ jobs:
             gh release edit "$TAG" --title "Butcher Launcher (${{ steps.ver.outputs.name }})" --notes "Built from commit ${{ github.sha }} (versionCode=${{ steps.ver.outputs.code }})."
           else
             gh release create "$TAG" butcher-launcher.apk --title "Butcher Launcher (${{ steps.ver.outputs.name }})" --notes "Built from commit ${{ github.sha }} (versionCode=${{ steps.ver.outputs.code }})."
+          fi
+      - name: Publish tagged release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          PRERELEASE_FLAG=""
+          if [[ "$TAG" == *-* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" app/build/outputs/apk/debug/app-debug.apk --clobber
+            gh release edit "$TAG" --title "Butcher Launcher $TAG" --notes "Built from commit ${{ github.sha }} (versionCode=${{ steps.ver.outputs.code }})."
+          else
+            gh release create "$TAG" app/build/outputs/apk/debug/app-debug.apk $PRERELEASE_FLAG --title "Butcher Launcher $TAG" --notes "Built from commit ${{ github.sha }} (versionCode=${{ steps.ver.outputs.code }})."
           fi

@@ -64,8 +64,8 @@ internal class ButcherSettingsRepository private constructor(
     private fun fromPreferences(prefs: Preferences): ButcherSettings =
         ButcherSettings(
             themeMode = enumOrDefault(prefs[KEY_THEME_MODE], ThemeMode.DARK),
-            speedUnit = enumOrDefault(prefs[KEY_SPEED_UNIT], SpeedUnitPreference.AUTO),
-            tempUnit = enumOrDefault(prefs[KEY_TEMP_UNIT], TempUnitPreference.AUTO),
+            speedUnit = enumOrDefault(prefs[KEY_SPEED_UNIT], SpeedUnitPreference.KMH),
+            tempUnit = enumOrDefault(prefs[KEY_TEMP_UNIT], TempUnitPreference.CELSIUS),
             clockFormat = enumOrDefault(prefs[KEY_CLOCK_FORMAT], ClockFormatPreference.AUTO),
             showDateWithClock = prefs[KEY_SHOW_DATE] ?: true,
             showWeather = prefs[KEY_SHOW_WEATHER] ?: true,

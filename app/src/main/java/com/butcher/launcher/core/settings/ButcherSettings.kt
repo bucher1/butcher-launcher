@@ -30,8 +30,8 @@ internal enum class ClockFormatPreference {
 
 internal data class ButcherSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
-    val speedUnit: SpeedUnitPreference = SpeedUnitPreference.AUTO,
-    val tempUnit: TempUnitPreference = TempUnitPreference.AUTO,
+    val speedUnit: SpeedUnitPreference = SpeedUnitPreference.KMH,
+    val tempUnit: TempUnitPreference = TempUnitPreference.CELSIUS,
     val clockFormat: ClockFormatPreference = ClockFormatPreference.AUTO,
     val showDateWithClock: Boolean = true,
     val showWeather: Boolean = true,

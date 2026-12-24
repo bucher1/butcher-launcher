@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val CACHE_DIR_NAME = "offline_tile_cache"
+private const val AUTO_SPEED_LIMIT_RADIUS_KM = 15.0
 private const val AUTO_UPDATE_INTERVAL_HOURS = 24L
 private val AUTO_UPDATE_INTERVAL_MS = TimeUnit.HOURS.toMillis(AUTO_UPDATE_INTERVAL_HOURS)
 
@@ -143,7 +144,7 @@ internal class OfflineMapCacheManager private constructor(
     fun ensureSpeedLimitsAroundOnce(
         lat: Double,
         lon: Double,
-        radiusKm: Double = DEFAULT_AREA_RADIUS_KM,
+        radiusKm: Double = AUTO_SPEED_LIMIT_RADIUS_KM,
     ) {
         if (speedLimits.hasDataNear(lat, lon)) return
         if (!speedLimitAutoFetchInFlight.compareAndSet(false, true)) return
