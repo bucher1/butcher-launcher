@@ -28,7 +28,10 @@ internal class ButcherSettingsRepository private constructor(
         dataStore.data
             .catch { err ->
                 if (err is IOException) {
-                    emit(androidx.datastore.preferences.core.emptyPreferences())
+                    emit(
+                        androidx.datastore.preferences.core
+                            .emptyPreferences(),
+                    )
                 } else {
                     throw err
                 }

@@ -50,6 +50,7 @@ private const val DARK_STYLE_URL = "$APPASSETS_ORIGIN/assets/map/standard-dark.j
 private const val LIGHT_STYLE_URL = "$APPASSETS_ORIGIN/assets/map/standard-light.json"
 private const val MARKER_POS_FRACTION = 0.36f
 private const val BOTTOM_SAFE_FRACTION = 0.08f
+private const val MAX_FATAL_RELOADS = 2
 private val BROWSER_SCHEMES = setOf("http", "https")
 
 internal data class MapCameraParams(
@@ -71,19 +72,21 @@ internal fun ButcherMapView(
     online: Boolean,
     recenterNonce: Int,
     onMapTouch: () -> Unit,
-    onFollowChanged: (Boolean) -> Unit,
+    onFollowChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val isDark = LocalButcherDarkTheme.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnline by rememberUpdatedState(online)
-    val currentOnFollowChanged by rememberUpdatedState(onFollowChanged)
+    val currentOnFollowChange by rememberUpdatedState(onFollowChange)
     val currentOnMapTouch by rememberUpdatedState(onMapTouch)
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var pageLoaded by remember { mutableStateOf(false) }
     var rendererGeneration by remember { mutableIntStateOf(0) }
+    var fatalReloadCount by remember { mutableIntStateOf(0) }
+    var lastHandledRecenterNonce by remember { mutableIntStateOf(recenterNonce) }
 
     val styleUrl = if (isDark) DARK_STYLE_URL else LIGHT_STYLE_URL
     val markerColor = if (isDark) "#E2E8F0" else "#1E293B"
@@ -98,16 +101,16 @@ internal fun ButcherMapView(
             LifecycleEventObserver { _, event ->
                 val view = webViewRef ?: return@LifecycleEventObserver
                 when (event) {
-                    Lifecycle.Event.ON_START -> {
+                    Lifecycle.Event.ON_RESUME -> {
                         view.onResume()
                         view.evaluateJavascript("window.onHostResume && window.onHostResume()", null)
                     }
 
-                    Lifecycle.Event.ON_STOP -> {
+                    Lifecycle.Event.ON_PAUSE -> {
                         view.onPause()
                     }
 
-                    else -> Unit
+                    else -> {}
                 }
             }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -145,7 +148,8 @@ internal fun ButcherMapView(
 
     LaunchedEffect(pageLoaded, recenterNonce, webViewRef) {
         val view = webViewRef ?: return@LaunchedEffect
-        if (!pageLoaded || recenterNonce == 0) return@LaunchedEffect
+        if (!pageLoaded || recenterNonce == lastHandledRecenterNonce) return@LaunchedEffect
+        lastHandledRecenterNonce = recenterNonce
         view.evaluateJavascript("window.setFollow && window.setFollow(true)", null)
     }
 
@@ -187,7 +191,19 @@ internal fun ButcherMapView(
                         ButcherMapBridge(
                             initialStyle = styleUrl,
                             onFollow = { following ->
-                                mainHandler.post { currentOnFollowChanged(following) }
+                                mainHandler.post { currentOnFollowChange(following) }
+                            },
+                            onFatalError = { detail ->
+                                mainHandler.post {
+                                    if (fatalReloadCount < MAX_FATAL_RELOADS) {
+                                        fatalReloadCount++
+                                        Log.w(TAG, "Map fatal ($detail), reloading attempt $fatalReloadCount")
+                                        pageLoaded = false
+                                        webViewRef?.loadUrl(OSM_PAGE_URL)
+                                    } else {
+                                        Log.e(TAG, "Map fatal ($detail), max reloads reached")
+                                    }
+                                }
                             },
                         )
                     val client =
@@ -240,6 +256,7 @@ private fun createConfiguredWebView(
 private class ButcherMapBridge(
     private val initialStyle: String,
     private val onFollow: (Boolean) -> Unit,
+    private val onFatalError: (String) -> Unit,
 ) {
     @JavascriptInterface
     fun tileHost(): String = BuildConfig.MAP_TILE_HOST
@@ -257,7 +274,8 @@ private class ButcherMapBridge(
     ) {
         when (kind) {
             "follow" -> onFollow(detail.equals("true", ignoreCase = true))
-            "fatal", "error" -> Log.w(TAG, "Map event [$kind]: $detail")
+            "fatal" -> onFatalError(detail)
+            "error" -> Log.w(TAG, "Map event [error]: $detail")
             else -> Unit
         }
     }

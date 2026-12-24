@@ -45,7 +45,10 @@ private const val META_FILE_NAME = "cache_meta.json"
 private const val PREFETCH_CONCURRENCY = 6
 private const val CONNECT_TIMEOUT_SECONDS = 8L
 private const val READ_TIMEOUT_SECONDS = 15L
+private const val CALL_TIMEOUT_SECONDS = 25L
 private const val MIN_SUCCESS_RATIO = 0.90
+private const val MAX_CACHE_BYTES = 750L * 1024L * 1024L
+private const val EVICT_CHECK_INTERVAL = 200
 
 /** Snapshot of an entry stored on disk. */
 internal data class CachedMapResource(
@@ -114,19 +117,22 @@ internal data class RemotePlanetInfo(
 }
 
 /**
- * Simple, atomic on-device disk cache for OpenStreetMap / OpenFreeMap vector tiles,
+ * Atomic, bounded on-device disk cache for OpenStreetMap / OpenFreeMap vector tiles,
  * TileJSON, sprites, glyphs, hosted styles, and low-zoom basemap tiles.
  *
  * Each URL maps to a single SHA-256-named file containing `[mimeLen:2][mimeUtf8][body]`,
  * written atomically via a temp file + rename so concurrent WebView reads never observe
- * half-written tiles. Responses are fetched with OkHttp (which transparently decompresses
- * gzip), so cached bodies are served directly with no `Content-Encoding` header and
- * `Access-Control-Allow-Origin: *` for MapLibre GL JS inside WebView.
+ * half-written tiles. LRU eviction caps total size at 750 MB for storage-limited head units.
  */
 internal class OfflineMapTileCache(
     private val cacheDir: File,
     private val client: OkHttpClient = defaultTileHttpClient(),
 ) {
+    @Volatile
+    private var hasTilesCached: Boolean? = null
+
+    private val writeCounter = AtomicInteger(0)
+
     /**
      * Serve [url] from disk if present; otherwise fetch and cache when [online] is true.
      * When offline with a populated tile cache, uncached vector tiles, low-zoom PNGs, and
@@ -150,7 +156,7 @@ internal class OfflineMapTileCache(
                 null
             }
         }
-        val fetched = fetchAndCacheOrNull(normalized, forceRefresh = false) ?: return null
+        val fetched = fetchAndCacheOrNull(normalized, forceRefresh = false, requireDiskWrite = false) ?: return null
         return fetched.toWebResourceResponse()
     }
 
@@ -172,6 +178,7 @@ internal class OfflineMapTileCache(
         return try {
             DataInputStream(FileInputStream(file).buffered()).use { input ->
                 val mimeLen = input.readUnsignedShort()
+                if (mimeLen <= 0 || mimeLen > 256) throw IOException("invalid mime length $mimeLen")
                 val mimeBytes = ByteArray(mimeLen)
                 input.readFully(mimeBytes)
                 val body = input.readBytes()
@@ -184,18 +191,18 @@ internal class OfflineMapTileCache(
         }
     }
 
-    /** Atomically write [body] and [mimeType] for [url]. */
+    /** Atomically write [body] and [mimeType] for [url], returning whether the write succeeded. */
     fun write(
         url: String,
         body: ByteArray,
         mimeType: String,
-    ) {
-        if (!cacheDir.exists()) cacheDir.mkdirs()
+    ): Boolean {
+        if (!cacheDir.exists() && !cacheDir.mkdirs()) return false
         val normalizedMime = mimeType.substringBefore(';').trim().ifBlank { "application/octet-stream" }
         val mimeBytes = normalizedMime.toByteArray(Charsets.UTF_8)
         val target = fileFor(normalizeUrl(url))
         val tmp = File(cacheDir, "${target.name}.${System.nanoTime()}.tmp")
-        try {
+        return try {
             DataOutputStream(FileOutputStream(tmp).buffered()).use { out ->
                 out.writeShort(mimeBytes.size)
                 out.write(mimeBytes)
@@ -205,9 +212,15 @@ internal class OfflineMapTileCache(
                 tmp.copyTo(target, overwrite = true)
                 tmp.delete()
             }
+            hasTilesCached = true
+            if (writeCounter.incrementAndGet() % EVICT_CHECK_INTERVAL == 0) {
+                evictIfOverCap()
+            }
+            true
         } catch (e: IOException) {
             tmp.delete()
             Log.w(TAG, "cache write failed for $url: ${e.message}")
+            false
         }
     }
 
@@ -215,15 +228,41 @@ internal class OfflineMapTileCache(
     fun contains(url: String): Boolean = fileFor(normalizeUrl(url)).isFile
 
     /** Return true if at least one tile file exists in the cache directory. */
-    fun hasCachedTiles(): Boolean = cacheDir.listFiles()?.any { it.isFile && it.name.endsWith(CACHE_FILE_EXT) } == true
+    fun hasCachedTiles(): Boolean {
+        hasTilesCached?.let { return it }
+        val found = cacheDir.listFiles()?.any { it.isFile && it.name.endsWith(CACHE_FILE_EXT) } == true
+        hasTilesCached = found
+        return found
+    }
 
     /** Return file count and total bytes on disk for cached tile files. */
     fun stats(): OfflineMapCacheStats {
         val files = cacheDir.listFiles()?.filter { it.isFile && it.name.endsWith(CACHE_FILE_EXT) }.orEmpty()
+        hasTilesCached = files.isNotEmpty()
         return OfflineMapCacheStats(
             fileCount = files.size,
             totalBytes = files.sumOf { it.length() },
         )
+    }
+
+    /** Evict oldest `.tile` files when total disk usage exceeds [maxBytes]. */
+    fun evictIfOverCap(
+        maxBytes: Long = MAX_CACHE_BYTES,
+        protectedUrl: String? = null,
+    ) {
+        val files = cacheDir.listFiles()?.filter { it.isFile && it.name.endsWith(CACHE_FILE_EXT) }.orEmpty()
+        var total = files.sumOf { it.length() }
+        if (total <= maxBytes) return
+        val protectedName = protectedUrl?.let { fileFor(normalizeUrl(it)).name }
+        val targetBytes = (maxBytes * 0.85).toLong()
+        for (file in files.sortedBy { it.lastModified() }) {
+            if (total <= targetBytes) break
+            if (file.name == protectedName) continue
+            val len = file.length()
+            if (file.delete()) {
+                total -= len
+            }
+        }
     }
 
     /** Read persisted cache metadata, or empty defaults if absent / unreadable. */
@@ -282,7 +321,7 @@ internal class OfflineMapTileCache(
                 put("lastUpdatedEpochMs", meta.lastUpdatedEpochMs)
             }.toString()
         val target = File(cacheDir, META_FILE_NAME)
-        val tmp = File(cacheDir, "$META_FILE_NAME.tmp")
+        val tmp = File(cacheDir, "$META_FILE_NAME.${System.nanoTime()}.tmp")
         try {
             tmp.writeText(json, Charsets.UTF_8)
             if (!tmp.renameTo(target)) {
@@ -306,6 +345,7 @@ internal class OfflineMapTileCache(
                 file.delete()
             }
         }
+        hasTilesCached = false
         return OfflineMapCacheStats(fileCount = 0, totalBytes = 0L)
     }
 
@@ -315,6 +355,7 @@ internal class OfflineMapTileCache(
      */
     fun fetchRemotePlanetOrNull(tileHost: String): RemotePlanetInfo? {
         val host = tileHost.trimEnd('/')
+        if (host.isBlank()) return null
         val planetUrl = "$host/planet"
         val fetched = fetchRawOrNull(planetUrl) ?: return null
         val template = parseTileTemplate(fetched.body) ?: return null
@@ -332,11 +373,7 @@ internal class OfflineMapTileCache(
      * [minZoom]..[maxZoom].
      *
      * Atomicity: `/planet` is fetched into memory first and only written to disk after
-     * the tile set finishes downloading, so an interrupted download never leaves the
-     * cached TileJSON pointing at missing tiles.
-     *
-     * Returns the committed tile template on success, or null if TileJSON failed or too
-     * many tiles failed to download.
+     * the tile set finishes downloading and persisting cleanly.
      */
     suspend fun prefetchBounds(
         tileHost: String,
@@ -370,10 +407,15 @@ internal class OfflineMapTileCache(
                             semaphore.withPermit {
                                 currentCoroutineContext().ensureActive()
                                 val normalized = normalizeUrl(url)
-                                if (contains(normalized)) {
+                                if (readOrNull(normalized) != null) {
                                     skipped.incrementAndGet()
                                 } else {
-                                    val result = fetchAndCacheOrNull(normalized, forceRefresh = false)
+                                    val result =
+                                        fetchAndCacheOrNull(
+                                            url = normalized,
+                                            forceRefresh = true,
+                                            requireDiskWrite = true,
+                                        )
                                     if (result != null) {
                                         downloaded.incrementAndGet()
                                     } else {
@@ -408,9 +450,10 @@ internal class OfflineMapTileCache(
             val succeeded = finalProgress.downloaded + finalProgress.skipped
             val committedTemplate =
                 if (total > 0 && succeeded >= (total * MIN_SUCCESS_RATIO).toInt()) {
-                    // Commit TileJSON atomically only after the tile set is safely on disk.
-                    write(planet.url, planet.body, planet.mimeType)
-                    planet.tileTemplate
+                    // Commit TileJSON atomically only if writing it to disk succeeds.
+                    val planetWritten = write(planet.url, planet.body, planet.mimeType)
+                    evictIfOverCap(protectedUrl = planet.url)
+                    if (planetWritten) planet.tileTemplate else null
                 } else {
                     null
                 }
@@ -421,23 +464,30 @@ internal class OfflineMapTileCache(
     internal fun fetchAndCacheOrNull(
         url: String,
         forceRefresh: Boolean,
+        requireDiskWrite: Boolean = false,
     ): CachedMapResource? {
         val normalized = normalizeUrl(url)
         if (!forceRefresh) {
             readOrNull(normalized)?.let { return it }
         }
         val fetched = fetchRawOrNull(normalized) ?: return null
-        write(normalized, fetched.body, fetched.mimeType)
+        val written = write(normalized, fetched.body, fetched.mimeType)
+        if (requireDiskWrite && !written) return null
         return fetched
     }
 
     private fun fetchRawOrNull(url: String): CachedMapResource? {
         val request =
-            Request
-                .Builder()
-                .url(url)
-                .header("User-Agent", butcherUserAgent)
-                .build()
+            try {
+                Request
+                    .Builder()
+                    .url(url)
+                    .header("User-Agent", butcherUserAgent)
+                    .build()
+            } catch (e: IllegalArgumentException) {
+                Log.w(TAG, "invalid tile url skipped: $url (${e.message})")
+                return null
+            }
         return try {
             client.newCall(request).execute().use { response ->
                 if (response.code == 204) {
@@ -447,6 +497,9 @@ internal class OfflineMapTileCache(
                     )
                 }
                 if (response.code !in 200..299) return@use null
+                val rawContentType = response.header("Content-Type")?.lowercase(Locale.ROOT).orEmpty()
+                // Reject captive-portal HTML pages masquerading as map resources.
+                if ("text/html" in rawContentType) return@use null
                 val body = response.body.bytes()
                 val mime =
                     response
@@ -523,6 +576,7 @@ private fun defaultTileHttpClient(): OkHttpClient =
         .newBuilder()
         .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
 
 private fun inferMimeType(url: String): String =

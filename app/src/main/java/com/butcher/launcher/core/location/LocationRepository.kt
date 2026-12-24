@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 
 private const val TAG = "LocationRepository"
@@ -35,6 +36,8 @@ private const val KEY_HAS_BEARING = "has_bearing"
 private const val KEY_TIME = "time"
 private const val CACHED_PROVIDER = "cached"
 private const val PERSIST_THROTTLE_NANOS = 15_000_000_000L
+private const val GPS_PREFERENCE_WINDOW_NANOS = 10_000_000_000L
+private const val MAX_NETWORK_ACCURACY_METERS = 250f
 private const val MIN_UPDATE_INTERVAL_MS = 500L
 
 private val PROVIDERS = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
@@ -54,6 +57,9 @@ internal class LocationRepository private constructor(
     @Volatile
     private var lastAcceptedElapsedNanos: Long? = null
 
+    @Volatile
+    private var lastGpsFixElapsedNanos: Long = Long.MIN_VALUE
+
     fun notifyPermissionChanged() {
         permissionRefreshes.tryEmit(Unit)
     }
@@ -71,17 +77,36 @@ internal class LocationRepository private constructor(
             .flatMapLatest { rawLocationFlow() }
             .filter { fix ->
                 if (fix == null) return@filter true
-                val usable = isUsableFix(fix, lastAcceptedElapsedNanos)
-                if (usable) {
-                    val nowNanos = SystemClock.elapsedRealtimeNanos()
-                    if (fix.elapsedRealtimeNanos in 1L..nowNanos + 60_000_000_000L) {
-                        lastAcceptedElapsedNanos = fix.elapsedRealtimeNanos
-                    }
-                    if (fix.provider != CACHED_PROVIDER) {
-                        maybePersistFix(fix, nowNanos)
+                if (!isUsableFix(fix, lastAcceptedElapsedNanos)) return@filter false
+                val nowNanos = SystemClock.elapsedRealtimeNanos()
+                if (fix.provider == LocationManager.NETWORK_PROVIDER) {
+                    val gpsRecentlyActive =
+                        lastGpsFixElapsedNanos != Long.MIN_VALUE &&
+                            nowNanos - lastGpsFixElapsedNanos in 0..GPS_PREFERENCE_WINDOW_NANOS
+                    if (gpsRecentlyActive) return@filter false
+                    if (fix.hasAccuracy() && fix.accuracy > MAX_NETWORK_ACCURACY_METERS &&
+                        lastAcceptedElapsedNanos != null
+                    ) {
+                        return@filter false
                     }
                 }
-                usable
+                if (fix.provider == LocationManager.GPS_PROVIDER) {
+                    lastGpsFixElapsedNanos = nowNanos
+                }
+                if (fix.elapsedRealtimeNanos in 1L..nowNanos + 60_000_000_000L) {
+                    lastAcceptedElapsedNanos = fix.elapsedRealtimeNanos
+                }
+                if (fix.provider != CACHED_PROVIDER) {
+                    maybePersistFix(fix, nowNanos)
+                }
+                true
+            }.map { fix ->
+                // Never use coarse network fixes for speedometer speed readings.
+                if (fix != null && fix.provider == LocationManager.NETWORK_PROVIDER && fix.hasSpeed()) {
+                    Location(fix).apply { removeSpeed() }
+                } else {
+                    fix
+                }
             }
 
     private fun rawLocationFlow(): Flow<Location?> =
@@ -109,13 +134,21 @@ internal class LocationRepository private constructor(
                     .setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY)
                     .build()
 
-            var seeded = false
+            var bestSeed: Location? = null
             for (provider in PROVIDERS) {
                 try {
                     val cached = manager.getLastKnownLocation(provider)
-                    if (cached != null) {
-                        seeded = true
-                        trySend(cached)
+                    if (cached != null && isRealCoordinate(cached.latitude, cached.longitude)) {
+                        val current = bestSeed
+                        if (current == null ||
+                            (
+                                cached.provider == LocationManager.GPS_PROVIDER &&
+                                    current.provider != LocationManager.GPS_PROVIDER
+                            ) ||
+                            cached.elapsedRealtimeNanos > current.elapsedRealtimeNanos
+                        ) {
+                            bestSeed = cached
+                        }
                     }
                 } catch (err: Exception) {
                     Log.w(TAG, "getLastKnownLocation($provider) failed: ${err.message}")
@@ -133,7 +166,18 @@ internal class LocationRepository private constructor(
                 }
             }
 
-            if (!seeded) {
+            if (bestSeed != null) {
+                // Strip speed from seeded last-known fix so parked startup never shows a past drive's speed.
+                val sanitizedSeed =
+                    Location(CACHED_PROVIDER).apply {
+                        latitude = bestSeed.latitude
+                        longitude = bestSeed.longitude
+                        time = bestSeed.time
+                        elapsedRealtimeNanos = 0L
+                        if (bestSeed.hasBearing()) bearing = bestSeed.bearing
+                    }
+                trySend(sanitizedSeed)
+            } else {
                 trySend(readPersistedFix())
             }
 
@@ -161,7 +205,6 @@ internal class LocationRepository private constructor(
                         longitude = lon
                         time = lastFixPrefs.getLong(KEY_TIME, 0L)
                         elapsedRealtimeNanos = 0L
-                        speed = 0f
                         if (lastFixPrefs.getBoolean(KEY_HAS_BEARING, false)) {
                             bearing = lastFixPrefs.getFloat(KEY_BEARING, 0f)
                         }

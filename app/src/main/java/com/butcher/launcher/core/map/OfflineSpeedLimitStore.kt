@@ -29,21 +29,29 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 private const val TAG = "OfflineSpeedLimitStore"
 private const val SPEED_LIMIT_DIR = "offline_speed_limits"
-private const val SPEED_LIMIT_FILE = "maxspeed_cache.json"
+private const val SPEED_LIMIT_PREFIX = "maxspeed_"
+private const val SPEED_LIMIT_EXT = ".json"
+private const val LEGACY_SPEED_LIMIT_FILE = "maxspeed_cache.json"
 private val OVERPASS_INTERPRETER_URLS =
     listOf(
         "https://overpass-api.de/api/interpreter",
         "https://overpass.kumi.systems/api/interpreter",
     )
 private const val GRID_CELL_DEG = 0.01
+private const val MAX_CELLS_PER_AXIS = 25
 private const val MAX_MATCH_DISTANCE_METERS = 35.0
 private const val MAX_BEARING_DIFF_DEG = 55.0
 private const val METERS_PER_DEG_LAT = 111_320.0
 private const val MPH_TO_KMH = 1.60934
+
+internal const val REGION_BAHRAIN = "bahrain"
+internal const val REGION_CUSTOM = "custom"
 
 internal data class SpeedLimitSegment(
     val lat1: Double,
@@ -55,8 +63,9 @@ internal data class SpeedLimitSegment(
 
 /**
  * Offline road speed-limit cache backed by OpenStreetMap `maxspeed` ways
- * fetched via Overpass API during map prefetch or weekend online auto-update.
- * Indexed into a 0.01-degree (~1 km) spatial grid for instant O(1) lookups.
+ * fetched via Overpass API. Regions (e.g. Bahrain and a custom driving area)
+ * are stored independently and merged into a 0.01-degree (~1 km) spatial grid
+ * so caching one region never overwrites another.
  */
 internal class OfflineSpeedLimitStore(
     private val storageDir: File,
@@ -71,8 +80,12 @@ internal class OfflineSpeedLimitStore(
             .newBuilder()
             .dns(ipv4FirstDns)
             .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(45, TimeUnit.SECONDS)
+            .readTimeout(55, TimeUnit.SECONDS)
+            .callTimeout(65, TimeUnit.SECONDS)
             .build()
+
+    private val lock = Any()
+    private val regionSegments = LinkedHashMap<String, List<SpeedLimitSegment>>()
 
     @Volatile
     private var grid: Map<Long, List<SpeedLimitSegment>> = emptyMap()
@@ -83,6 +96,26 @@ internal class OfflineSpeedLimitStore(
     fun hasData(): Boolean {
         ensureLoaded()
         return grid.isNotEmpty()
+    }
+
+    /** Return whether speed-limit segments exist near ([latitude], [longitude]). */
+    fun hasDataNear(
+        latitude: Double,
+        longitude: Double,
+    ): Boolean {
+        ensureLoaded()
+        val currentGrid = grid
+        if (currentGrid.isEmpty()) return false
+        val cellLat = cellIndex(latitude)
+        val cellLon = cellIndex(longitude)
+        for (dLat in -2..2) {
+            for (dLon in -2..2) {
+                if (!currentGrid[cellKey(cellLat + dLat, cellLon + dLon)].isNullOrEmpty()) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     /**
@@ -130,13 +163,19 @@ internal class OfflineSpeedLimitStore(
     }
 
     /**
-     * Download all `maxspeed`-tagged roads within [bounds] (default Bahrain)
-     * from Overpass API and save them atomically to disk.
+     * Download all `maxspeed`-tagged roads within [bounds] from Overpass API
+     * and save them under [regionKey] without overwriting other cached regions.
      */
-    suspend fun refreshBounds(bounds: GeoBounds = BahrainBounds): Boolean =
+    suspend fun refreshBounds(
+        bounds: GeoBounds = BahrainBounds,
+        regionKey: String = REGION_BAHRAIN,
+    ): Boolean =
         withContext(Dispatchers.IO) {
+            ensureLoaded()
+            val spanDeg = max(bounds.maxLat - bounds.minLat, bounds.maxLon - bounds.minLon)
+            val timeoutSec = if (spanDeg > 1.0) 50 else 35
             val query =
-                "[out:json][timeout:35];" +
+                "[out:json][timeout:$timeoutSec];" +
                     "way[\"highway\"][\"maxspeed\"]" +
                     "(${bounds.minLat},${bounds.minLon},${bounds.maxLat},${bounds.maxLon});" +
                     "out geom;"
@@ -160,10 +199,14 @@ internal class OfflineSpeedLimitStore(
                         val raw = response.body.string()
                         val segments = parseOverpassSegments(raw)
                         if (segments.isEmpty()) return@use
-                        writeSegmentsToDisk(segments)
-                        grid = buildSpatialGrid(segments)
-                        loadedFromDisk = true
-                        Log.i(TAG, "Overpass refresh loaded ${segments.size} speed-limit segments ($url)")
+                        val safeKey = sanitizeRegionKey(regionKey)
+                        writeSegmentsToDisk(safeKey, segments)
+                        synchronized(lock) {
+                            regionSegments[safeKey] = segments
+                            grid = buildSpatialGrid(regionSegments.values.flatten())
+                            loadedFromDisk = true
+                        }
+                        Log.i(TAG, "Overpass refresh loaded ${segments.size} segments for '$safeKey' ($url)")
                         return@withContext true
                     }
                 } catch (e: CancellationException) {
@@ -176,29 +219,53 @@ internal class OfflineSpeedLimitStore(
         }
 
     fun clear() {
-        grid = emptyMap()
-        loadedFromDisk = true
-        File(storageDir, SPEED_LIMIT_FILE).delete()
+        synchronized(lock) {
+            regionSegments.clear()
+            grid = emptyMap()
+            loadedFromDisk = true
+        }
+        storageDir.listFiles()?.forEach { file ->
+            if (file.isFile && (file.name.endsWith(SPEED_LIMIT_EXT) || file.name.endsWith(".tmp"))) {
+                file.delete()
+            }
+        }
     }
 
     private fun ensureLoaded() {
         if (loadedFromDisk) return
-        synchronized(this) {
+        synchronized(lock) {
             if (loadedFromDisk) return
-            val file = File(storageDir, SPEED_LIMIT_FILE)
-            if (file.isFile) {
+            val files = storageDir.listFiles().orEmpty()
+            for (file in files) {
+                if (!file.isFile || !file.name.endsWith(SPEED_LIMIT_EXT)) continue
+                val key =
+                    if (file.name == LEGACY_SPEED_LIMIT_FILE) {
+                        REGION_BAHRAIN
+                    } else if (file.name.startsWith(SPEED_LIMIT_PREFIX)) {
+                        file.name.removePrefix(SPEED_LIMIT_PREFIX).removeSuffix(SPEED_LIMIT_EXT)
+                    } else {
+                        continue
+                    }
                 try {
                     val segments = readSegmentsFromDisk(file.readText(Charsets.UTF_8))
-                    grid = buildSpatialGrid(segments)
+                    if (segments.isNotEmpty()) {
+                        regionSegments[key] = segments
+                    }
                 } catch (err: Exception) {
-                    Log.w(TAG, "Failed reading offline speed limits: ${err.message}")
+                    Log.w(TAG, "Failed reading offline speed limits (${file.name}): ${err.message}")
                 }
+            }
+            if (regionSegments.isNotEmpty()) {
+                grid = buildSpatialGrid(regionSegments.values.flatten())
             }
             loadedFromDisk = true
         }
     }
 
-    private fun writeSegmentsToDisk(segments: List<SpeedLimitSegment>) {
+    private fun writeSegmentsToDisk(
+        regionKey: String,
+        segments: List<SpeedLimitSegment>,
+    ) {
         if (!storageDir.exists()) storageDir.mkdirs()
         val payload =
             buildJsonArray {
@@ -214,14 +281,18 @@ internal class OfflineSpeedLimitStore(
                     )
                 }
             }.toString()
-        val target = File(storageDir, SPEED_LIMIT_FILE)
-        val tmp = File(storageDir, "$SPEED_LIMIT_FILE.${System.nanoTime()}.tmp")
+        val fileName = "$SPEED_LIMIT_PREFIX$regionKey$SPEED_LIMIT_EXT"
+        val target = File(storageDir, fileName)
+        val tmp = File(storageDir, "$fileName.${System.nanoTime()}.tmp")
         tmp.writeText(payload, Charsets.UTF_8)
         if (!tmp.renameTo(target)) {
             tmp.copyTo(target, overwrite = true)
             tmp.delete()
         }
     }
+
+    private fun sanitizeRegionKey(raw: String): String =
+        raw.lowercase().replace(Regex("[^a-z0-9_-]"), "_").ifBlank { REGION_CUSTOM }
 
     companion object {
         private val holder =
@@ -284,13 +355,23 @@ internal fun readSegmentsFromDisk(compactJson: String): List<SpeedLimitSegment> 
     return result
 }
 
+/**
+ * Index each segment into every grid cell covered by its bounding box so long
+ * straight highway segments are never missed by a midpoint-only index.
+ */
 internal fun buildSpatialGrid(segments: List<SpeedLimitSegment>): Map<Long, List<SpeedLimitSegment>> {
     val buckets = HashMap<Long, MutableList<SpeedLimitSegment>>()
     for (seg in segments) {
-        val midLat = (seg.lat1 + seg.lat2) * 0.5
-        val midLon = (seg.lon1 + seg.lon2) * 0.5
-        val key = cellKey(cellIndex(midLat), cellIndex(midLon))
-        buckets.getOrPut(key) { ArrayList() }.add(seg)
+        val minLatCell = cellIndex(min(seg.lat1, seg.lat2))
+        val maxLatCell = min(cellIndex(max(seg.lat1, seg.lat2)), minLatCell + MAX_CELLS_PER_AXIS)
+        val minLonCell = cellIndex(min(seg.lon1, seg.lon2))
+        val maxLonCell = min(cellIndex(max(seg.lon1, seg.lon2)), minLonCell + MAX_CELLS_PER_AXIS)
+        for (latCell in minLatCell..maxLatCell) {
+            for (lonCell in minLonCell..maxLonCell) {
+                val key = cellKey(latCell, lonCell)
+                buckets.getOrPut(key) { ArrayList() }.add(seg)
+            }
+        }
     }
     return buckets
 }

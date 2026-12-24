@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
@@ -159,26 +161,42 @@ internal fun DashboardScreen(
             online = state.online,
             recenterNonce = recenterNonce,
             onMapTouch = { mapTouchNonce++ },
-            onFollowChanged = { following -> isFollowing = following },
+            onFollowChange = { following -> isFollowing = following },
             modifier = Modifier.fillMaxSize().hazeSource(hazeState),
         )
 
         // 2. Butcher Graphite HUD — clean smoked glass, zero Wi-Fi/cellular/Bluetooth/GPS icons.
-        Box(
+        BoxWithConstraints(
             modifier =
                 Modifier
                     .fillMaxSize()
                     .safeDrawingPadding()
                     .padding(horizontal = 20.dp, vertical = 14.dp),
         ) {
-            // Top-left: Single-line smoked glass pill (Clock · Date | Weather)
-            GraphiteStatusBar(
-                nowEpochMs = state.nowEpochMs,
-                settings = state.settings,
-                weather = state.weather,
-                hazeState = hazeState,
+            // Compute responsive music bar width so it never overlaps the centered dock.
+            val dockSlots = state.dockApps.size + 2
+            val estimatedDockHalfWidth = ((dockSlots * 46 + (dockSlots - 1) * 8 + 24) / 2).dp
+            val musicMaxWidth = (maxWidth / 2 - estimatedDockHalfWidth - 12.dp).coerceIn(180.dp, 350.dp)
+
+            // Top-left: Single-line smoked glass pill (Clock · Date | Weather) + first-run GPS prompt
+            Row(
                 modifier = Modifier.align(Alignment.TopStart),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                GraphiteStatusBar(
+                    nowEpochMs = state.nowEpochMs,
+                    settings = state.settings,
+                    weather = state.weather,
+                    hazeState = hazeState,
+                )
+                if (!state.hasLocationPermission) {
+                    GraphiteLocationPromptPill(
+                        hazeState = hazeState,
+                        onRequestLocationPermission = onRequestLocationPermission,
+                    )
+                }
+            }
 
             // Top-right: Auto-hiding Map Controls (only visible for 6s after touching map or when panned)
             AnimatedVisibility(
@@ -208,7 +226,10 @@ internal fun DashboardScreen(
             }
 
             // Bottom-left: Compact horizontal music bar with live song timer (current & end)
-            val showMusicCard = !state.settings.musicAutoHideWhenIdle || state.music.hasActiveSession
+            val showMusicCard =
+                !state.settings.musicAutoHideWhenIdle ||
+                    !state.music.hasListenerPermission ||
+                    state.music.hasActiveSession
             AnimatedVisibility(
                 visible = showMusicCard,
                 enter = fadeIn(),
@@ -218,6 +239,7 @@ internal fun DashboardScreen(
                 GraphiteMusicBar(
                     music = state.music,
                     hazeState = hazeState,
+                    maxWidth = musicMaxWidth,
                     onPlayPause = onMusicPlayPause,
                     onNext = onMusicNext,
                     onPrev = onMusicPrev,
@@ -464,6 +486,7 @@ private fun GraphiteSpeedPill(
 private fun GraphiteMusicBar(
     music: MusicState,
     hazeState: HazeState,
+    maxWidth: Dp,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrev: () -> Unit,
@@ -483,7 +506,7 @@ private fun GraphiteMusicBar(
     Box(
         modifier =
             modifier
-                .widthIn(min = 260.dp, max = 350.dp)
+                .widthIn(min = 180.dp.coerceAtMost(maxWidth), max = maxWidth)
                 .butcherGlass(shape = shape, hazeState = hazeState),
     ) {
         if (!music.hasListenerPermission) {
@@ -594,7 +617,7 @@ private fun GraphiteMusicBar(
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onPrev, modifier = Modifier.size(30.dp)) {
+                            IconButton(onClick = onPrev, modifier = Modifier.size(38.dp)) {
                                 Icon(
                                     imageVector = Lucide.SkipBack,
                                     contentDescription = "Previous",
@@ -602,7 +625,7 @@ private fun GraphiteMusicBar(
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
-                            IconButton(onClick = onPlayPause, modifier = Modifier.size(32.dp)) {
+                            IconButton(onClick = onPlayPause, modifier = Modifier.size(40.dp)) {
                                 Icon(
                                     imageVector = if (music.isPlaying) Lucide.Pause else Lucide.Play,
                                     contentDescription = if (music.isPlaying) "Pause" else "Play",
@@ -610,7 +633,7 @@ private fun GraphiteMusicBar(
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
-                            IconButton(onClick = onNext, modifier = Modifier.size(30.dp)) {
+                            IconButton(onClick = onNext, modifier = Modifier.size(38.dp)) {
                                 Icon(
                                     imageVector = Lucide.SkipForward,
                                     contentDescription = "Next",
@@ -775,7 +798,7 @@ private fun GraphiteDockBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        IconButton(onClick = onOpenDrawer, modifier = Modifier.size(42.dp)) {
+        IconButton(onClick = onOpenDrawer, modifier = Modifier.size(46.dp)) {
             Icon(
                 imageVector = Lucide.LayoutGrid,
                 contentDescription = stringResource(R.string.drawer_title),
@@ -792,7 +815,7 @@ private fun GraphiteDockBar(
                         null
                     }
                 }
-            IconButton(onClick = { onLaunchApp(app) }, modifier = Modifier.size(42.dp)) {
+            IconButton(onClick = { onLaunchApp(app) }, modifier = Modifier.size(46.dp)) {
                 if (iconBitmap != null) {
                     Image(
                         bitmap = iconBitmap,
@@ -810,7 +833,7 @@ private fun GraphiteDockBar(
                 }
             }
         }
-        IconButton(onClick = onOpenSettings, modifier = Modifier.size(42.dp)) {
+        IconButton(onClick = onOpenSettings, modifier = Modifier.size(46.dp)) {
             Icon(
                 imageVector = Lucide.Settings,
                 contentDescription = stringResource(R.string.settings_title),
@@ -818,6 +841,36 @@ private fun GraphiteDockBar(
                 modifier = Modifier.size(20.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun GraphiteLocationPromptPill(
+    hazeState: HazeState,
+    onRequestLocationPermission: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .butcherGlass(shape = RoundedCornerShape(18.dp), hazeState = hazeState)
+                .clickable(onClick = onRequestLocationPermission)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Lucide.LocateFixed,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = stringResource(R.string.location_grant_access),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Normal,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 

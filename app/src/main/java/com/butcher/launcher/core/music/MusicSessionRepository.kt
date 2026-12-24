@@ -11,19 +11,28 @@ import android.provider.Settings
 import androidx.core.content.getSystemService
 import com.butcher.launcher.core.common.ProcessSingleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
 
 internal class MusicSessionRepository private constructor(
     private val context: Context,
 ) {
     private val sessionManager: MediaSessionManager? = context.applicationContext.getSystemService()
     private val listenerComponent = ComponentName(context.applicationContext, ButcherMusicListenerService::class.java)
+    private val permissionRefreshes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     @Volatile
     private var activeController: MediaController? = null
+
+    fun notifyPermissionChanged() {
+        permissionRefreshes.tryEmit(Unit)
+    }
 
     fun hasNotificationListenerAccess(): Boolean {
         val enabled =
@@ -38,7 +47,13 @@ internal class MusicSessionRepository private constructor(
     fun openListenerSettingsIntent(): Intent =
         Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun stateFlow(): Flow<MusicState> =
+        permissionRefreshes
+            .onStart { emit(Unit) }
+            .flatMapLatest { rawStateFlow() }
+
+    private fun rawStateFlow(): Flow<MusicState> =
         callbackFlow {
             val manager = sessionManager
             if (manager == null || !hasNotificationListenerAccess()) {
@@ -48,42 +63,67 @@ internal class MusicSessionRepository private constructor(
                 return@callbackFlow
             }
 
-            var watched: MediaController? = null
+            var watchedControllers: List<MediaController> = emptyList()
+
+            fun emitPrimary() {
+                val primary = selectPrimary(watchedControllers)
+                activeController = primary
+                trySend(snapshot(primary))
+            }
+
             val controllerCallback =
                 object : MediaController.Callback() {
                     override fun onPlaybackStateChanged(state: PlaybackState?) {
-                        trySend(snapshot(watched))
+                        emitPrimary()
                     }
 
                     override fun onMetadataChanged(metadata: MediaMetadata?) {
-                        trySend(snapshot(watched))
+                        emitPrimary()
                     }
                 }
 
-            fun bindPrimary(controllers: List<MediaController>?) {
-                watched?.unregisterCallback(controllerCallback)
-                val primary = selectPrimary(controllers.orEmpty())
-                watched = primary
-                activeController = primary
-                primary?.registerCallback(controllerCallback)
-                trySend(snapshot(primary))
+            fun bindSessions(controllers: List<MediaController>?) {
+                watchedControllers.forEach {
+                    try {
+                        it.unregisterCallback(controllerCallback)
+                    } catch (_: Exception) {
+                        // Already unregistered.
+                    }
+                }
+                val list = controllers.orEmpty()
+                watchedControllers = list
+                list.forEach {
+                    try {
+                        it.registerCallback(controllerCallback)
+                    } catch (_: Exception) {
+                        // Session released concurrently.
+                    }
+                }
+                emitPrimary()
             }
 
             val sessionsListener =
                 MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-                    bindPrimary(controllers)
+                    bindSessions(controllers)
                 }
 
             try {
                 manager.addOnActiveSessionsChangedListener(sessionsListener, listenerComponent)
-                bindPrimary(manager.getActiveSessions(listenerComponent))
+                bindSessions(manager.getActiveSessions(listenerComponent))
             } catch (_: SecurityException) {
                 activeController = null
                 trySend(MusicState(hasListenerPermission = false))
             }
 
             awaitClose {
-                watched?.unregisterCallback(controllerCallback)
+                watchedControllers.forEach {
+                    try {
+                        it.unregisterCallback(controllerCallback)
+                    } catch (_: Exception) {
+                        // Already unregistered.
+                    }
+                }
+                watchedControllers = emptyList()
                 activeController = null
                 try {
                     manager.removeOnActiveSessionsChangedListener(sessionsListener)

@@ -36,9 +36,11 @@ internal fun kmhToDisplayLimit(
 internal fun celsiusToDisplayTemp(
     tempC: Double,
     useFahrenheit: Boolean,
-): Int =
-    if (useFahrenheit) {
+): Int {
+    if (!tempC.isFinite()) return 0
+    return if (useFahrenheit) {
         (tempC * 9.0 / 5.0 + 32.0).roundToInt()
     } else {
         tempC.roundToInt()
     }
+}

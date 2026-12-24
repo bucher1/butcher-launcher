@@ -9,6 +9,7 @@
     <string name="drawer_search_hint">Search apps…</string>
     <string name="music_grant_access">Enable media access</string>
     <string name="music_idle">No media playing</string>
+    <string name="location_grant_access">Enable GPS</string>
     <string name="map_recenter">Recenter</string>
     <string name="map_north_up">North up</string>
     <string name="map_heading_up">Heading up</string>

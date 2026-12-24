@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -28,12 +29,15 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,7 +102,11 @@ internal fun SettingsSheet(
     modifier: Modifier = Modifier,
 ) {
     // Opens fully expanded on first tap so all 5 tabs and controls are immediately visible on wide screens.
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState =
+        rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
     var activeTab by remember { mutableStateOf(SettingsTab.APPEARANCE) }
     var showResetDialog by remember { mutableStateOf(false) }
 
@@ -192,27 +200,30 @@ internal fun SettingsSheet(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     when (activeTab) {
-                        SettingsTab.APPEARANCE ->
+                        SettingsTab.APPEARANCE -> {
                             AppearanceTab(
                                 settings = state.settings,
                                 onUpdateSettings = onUpdateSettings,
                             )
+                        }
 
-                        SettingsTab.CLOCK_UNITS ->
+                        SettingsTab.CLOCK_UNITS -> {
                             ClockUnitsTab(
                                 settings = state.settings,
                                 onUpdateSettings = onUpdateSettings,
                             )
+                        }
 
-                        SettingsTab.MUSIC_DOCK ->
+                        SettingsTab.MUSIC_DOCK -> {
                             MusicDockTab(
                                 state = state,
                                 onUpdateSettings = onUpdateSettings,
                                 onOpenMediaAccessSettings = onOpenMediaAccessSettings,
                                 onResetDock = onResetDock,
                             )
+                        }
 
-                        SettingsTab.OFFLINE_MAP ->
+                        SettingsTab.OFFLINE_MAP -> {
                             OfflineMapTab(
                                 state = state,
                                 onUpdateSettings = onUpdateSettings,
@@ -222,13 +233,15 @@ internal fun SettingsSheet(
                                 onCancelMapCache = onCancelMapCache,
                                 onClearMapCache = onClearMapCache,
                             )
+                        }
 
-                        SettingsTab.SYSTEM ->
+                        SettingsTab.SYSTEM -> {
                             SystemTab(
                                 hasLocationPermission = state.hasLocationPermission,
                                 onRequestLocationPermission = onRequestLocationPermission,
                                 onRequestResetAll = { showResetDialog = true },
                             )
+                        }
                     }
                 }
             }
@@ -260,7 +273,7 @@ internal fun SettingsSheet(
 }
 
 @Composable
-private fun AppearanceTab(
+private fun ColumnScope.AppearanceTab(
     settings: ButcherSettings,
     onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
 ) {
@@ -296,33 +309,59 @@ private fun AppearanceTab(
         onCheckedChange = { enabled -> onUpdateSettings { it.copy(northUp = enabled) } },
     )
     Column {
+        val tiltSliderState =
+            rememberSliderState(
+                value = settings.mapTiltDeg,
+                steps = 11,
+                trackRange = 0f..60f,
+            )
+        LaunchedEffect(settings.mapTiltDeg) {
+            if (tiltSliderState.value != settings.mapTiltDeg) {
+                tiltSliderState.value = settings.mapTiltDeg
+            }
+        }
         Text(
-            text = "Map Tilt: ${settings.mapTiltDeg.roundToInt()}°",
+            text = "Map Tilt: ${tiltSliderState.value.roundToInt()}°",
             style = MaterialTheme.typography.titleSmall,
         )
         Slider(
-            value = settings.mapTiltDeg,
-            onValueChange = { deg -> onUpdateSettings { it.copy(mapTiltDeg = deg) } },
-            valueRange = 0f..60f,
-            steps = 11,
+            state = tiltSliderState,
+            onValueChange = { deg -> tiltSliderState.value = deg },
+            onValueChangeFinished = {
+                val deg = tiltSliderState.value
+                onUpdateSettings { it.copy(mapTiltDeg = deg) }
+            },
         )
     }
     Column {
+        val zoomSliderState =
+            rememberSliderState(
+                value = settings.mapZoom,
+                steps = 9,
+                trackRange = 13f..18f,
+            )
+        LaunchedEffect(settings.mapZoom) {
+            if (zoomSliderState.value != settings.mapZoom) {
+                zoomSliderState.value = settings.mapZoom
+            }
+        }
         Text(
-            text = String.format(Locale.US, "Default Zoom: %.1f", settings.mapZoom),
+            text = String.format(Locale.US, "Default Zoom: %.1f", zoomSliderState.value),
             style = MaterialTheme.typography.titleSmall,
         )
         Slider(
-            value = settings.mapZoom,
-            onValueChange = { z -> onUpdateSettings { it.copy(mapZoom = z) } },
-            valueRange = 13f..18f,
-            steps = 9,
+            state = zoomSliderState,
+            onValueChange = { z -> zoomSliderState.value = z },
+            onValueChangeFinished = {
+                val z = zoomSliderState.value
+                onUpdateSettings { it.copy(mapZoom = z) }
+            },
         )
     }
 }
 
 @Composable
-private fun ClockUnitsTab(
+private fun ColumnScope.ClockUnitsTab(
     settings: ButcherSettings,
     onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
 ) {
@@ -386,7 +425,7 @@ private fun ClockUnitsTab(
 }
 
 @Composable
-private fun MusicDockTab(
+private fun ColumnScope.MusicDockTab(
     state: DashboardUiState,
     onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
     onOpenMediaAccessSettings: () -> Unit,
@@ -423,7 +462,7 @@ private fun MusicDockTab(
 }
 
 @Composable
-private fun OfflineMapTab(
+private fun ColumnScope.OfflineMapTab(
     state: DashboardUiState,
     onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
     onCacheBahrain: () -> Unit,
@@ -448,11 +487,30 @@ private fun OfflineMapTab(
         text = String.format(Locale.US, "Cached: %s (%.1f MB)", filesText, mb),
         style = MaterialTheme.typography.bodyMedium,
     )
+    if (state.settings.cacheRadiusKm >= 100) {
+        Text(
+            text = "100 km covers a 200 × 200 km area and may take longer on dense road networks.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     Text(
-        text = if (cache.speedLimitsLoaded) "Road speed limits: Ready offline" else "Road speed limits: Not cached yet",
+        text =
+            when {
+                cache.speedLimitRefreshing -> "Road speed limits: Updating…"
+                cache.speedLimitsLoaded -> "Road speed limits: Ready offline"
+                else -> "Road speed limits: Not cached yet"
+            },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    cache.speedLimitError?.let { slError ->
+        Text(
+            text = slError,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
     cache.lastError?.let { error ->
         Text(
             text = error,
@@ -517,7 +575,7 @@ private fun OfflineMapTab(
 }
 
 @Composable
-private fun SystemTab(
+private fun ColumnScope.SystemTab(
     hasLocationPermission: Boolean,
     onRequestLocationPermission: () -> Unit,
     onRequestResetAll: () -> Unit,

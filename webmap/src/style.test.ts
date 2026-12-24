@@ -294,7 +294,9 @@ describe("injectFeatures: route line", () => {
             buildings: true,
             buildingColor: "#404040",
         }).layers.map((l) => l.id);
-        expect(ids.indexOf("butcher-3d-buildings")).toBeLessThan(ids.indexOf(ROUTE_CASING_LAYER_ID));
+        expect(ids.indexOf("butcher-3d-buildings")).toBeLessThan(
+            ids.indexOf(ROUTE_CASING_LAYER_ID),
+        );
     });
 
     it("is idempotent across re-application", () => {

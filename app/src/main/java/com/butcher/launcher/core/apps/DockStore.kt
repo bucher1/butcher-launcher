@@ -33,13 +33,20 @@ internal class DockStore private constructor(
         dataStore.data
             .catch { err ->
                 if (err is IOException) {
-                    emit(androidx.datastore.preferences.core.emptyPreferences())
+                    emit(
+                        androidx.datastore.preferences.core
+                            .emptyPreferences(),
+                    )
                 } else {
                     throw err
                 }
             }.map { prefs ->
                 val raw = prefs[KEY_PINNED] ?: return@map emptyList()
-                raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.take(MAX_DOCK_SLOTS)
+                raw
+                    .split(',')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .take(MAX_DOCK_SLOTS)
             }
 
     fun resolveDockApps(

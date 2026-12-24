@@ -33,6 +33,8 @@ internal data class OfflineMapCacheState(
     val autoUpdating: Boolean = false,
     val bahrainCached: Boolean = false,
     val speedLimitsLoaded: Boolean = false,
+    val speedLimitRefreshing: Boolean = false,
+    val speedLimitError: String? = null,
     val lastUpdatedEpochMs: Long = 0L,
 ) {
     val isCaching: Boolean get() = cachingTarget != null
@@ -50,9 +52,17 @@ internal class OfflineMapCacheManager private constructor(
     private val mutableState = MutableStateFlow(OfflineMapCacheState())
     val state: StateFlow<OfflineMapCacheState> = mutableState.asStateFlow()
 
+    @Volatile
     private var activeJob: Job? = null
+
+    @Volatile
+    private var autoUpdateJob: Job? = null
+
+    @Volatile
+    private var speedLimitJob: Job? = null
+
     private val autoUpdateInFlight = AtomicBoolean(false)
-    private val speedLimitAutoFetchAttempted = AtomicBoolean(false)
+    private val speedLimitAutoFetchInFlight = AtomicBoolean(false)
 
     init {
         refreshStats()
@@ -75,7 +85,12 @@ internal class OfflineMapCacheManager private constructor(
     }
 
     fun cacheBahrain(tileHost: String) {
-        startPrefetch(tileHost = tileHost, bounds = BahrainBounds, target = MapCacheTarget.BAHRAIN)
+        startPrefetch(
+            tileHost = tileHost,
+            bounds = BahrainBounds,
+            target = MapCacheTarget.BAHRAIN,
+            regionKey = REGION_BAHRAIN,
+        )
     }
 
     fun cacheAround(
@@ -88,6 +103,7 @@ internal class OfflineMapCacheManager private constructor(
             tileHost = tileHost,
             bounds = boundsAround(lat = lat, lon = lon, radiusKm = radiusKm),
             target = MapCacheTarget.CURRENT_AREA,
+            regionKey = REGION_CUSTOM,
         )
     }
 
@@ -96,12 +112,32 @@ internal class OfflineMapCacheManager private constructor(
         lon: Double,
         radiusKm: Double = DEFAULT_AREA_RADIUS_KM,
     ) {
-        scope.launch {
-            val ok = speedLimits.refreshBounds(boundsAround(lat, lon, radiusKm))
-            if (ok) {
-                mutableState.update { it.copy(speedLimitsLoaded = true) }
+        speedLimitJob?.cancel()
+        mutableState.update { it.copy(speedLimitRefreshing = true, speedLimitError = null) }
+        speedLimitJob =
+            scope.launch {
+                val ok =
+                    speedLimits.refreshBounds(
+                        bounds = boundsAround(lat, lon, radiusKm),
+                        regionKey = REGION_CUSTOM,
+                    )
+                mutableState.update {
+                    it.copy(
+                        speedLimitRefreshing = false,
+                        speedLimitsLoaded = it.speedLimitsLoaded || ok,
+                        speedLimitError =
+                            if (ok) {
+                                null
+                            } else {
+                                "Could not fetch road speed limits. Try a smaller radius or retry online."
+                            },
+                    )
+                }
             }
-        }
+    }
+
+    fun reportSpeedLimitError(message: String) {
+        mutableState.update { it.copy(speedLimitError = message) }
     }
 
     fun ensureSpeedLimitsAroundOnce(
@@ -109,9 +145,23 @@ internal class OfflineMapCacheManager private constructor(
         lon: Double,
         radiusKm: Double = DEFAULT_AREA_RADIUS_KM,
     ) {
-        if (speedLimits.hasData()) return
-        if (!speedLimitAutoFetchAttempted.compareAndSet(false, true)) return
-        refreshSpeedLimitsAround(lat, lon, radiusKm)
+        if (speedLimits.hasDataNear(lat, lon)) return
+        if (!speedLimitAutoFetchInFlight.compareAndSet(false, true)) return
+        speedLimitJob =
+            scope.launch {
+                try {
+                    val ok =
+                        speedLimits.refreshBounds(
+                            bounds = boundsAround(lat, lon, radiusKm),
+                            regionKey = REGION_CUSTOM,
+                        )
+                    if (ok) {
+                        mutableState.update { it.copy(speedLimitsLoaded = true) }
+                    }
+                } finally {
+                    speedLimitAutoFetchInFlight.set(false)
+                }
+            }
     }
 
     fun cancel() {
@@ -122,14 +172,22 @@ internal class OfflineMapCacheManager private constructor(
 
     fun clear() {
         cancel()
+        autoUpdateJob?.cancel()
+        autoUpdateJob = null
+        speedLimitJob?.cancel()
+        speedLimitJob = null
         scope.launch {
             val empty = cache.clear()
             speedLimits.clear()
-            speedLimitAutoFetchAttempted.set(false)
+            speedLimitAutoFetchInFlight.set(false)
+            autoUpdateInFlight.set(false)
             mutableState.update {
                 it.copy(
                     stats = empty,
                     lastError = null,
+                    speedLimitError = null,
+                    speedLimitRefreshing = false,
+                    autoUpdating = false,
                     bahrainCached = false,
                     speedLimitsLoaded = false,
                     lastUpdatedEpochMs = 0L,
@@ -144,87 +202,101 @@ internal class OfflineMapCacheManager private constructor(
         if (activeJob?.isActive == true) return
         if (!autoUpdateInFlight.compareAndSet(false, true)) return
 
-        scope.launch {
-            try {
-                val meta = cache.readMetadata()
-                if (!meta.hasCachedRegion) return@launch
-                val now = System.currentTimeMillis()
-                val recentlyChecked =
-                    meta.tileHost == normalizedHost &&
-                        meta.lastCheckedEpochMs > 0L &&
-                        now - meta.lastCheckedEpochMs < AUTO_UPDATE_INTERVAL_MS
-                if (recentlyChecked) return@launch
+        autoUpdateJob =
+            scope.launch {
+                try {
+                    val meta = cache.readMetadata()
+                    if (!meta.hasCachedRegion) return@launch
+                    val now = System.currentTimeMillis()
+                    val recentlyChecked =
+                        meta.tileHost == normalizedHost &&
+                            meta.lastCheckedEpochMs > 0L &&
+                            now - meta.lastCheckedEpochMs < AUTO_UPDATE_INTERVAL_MS
+                    if (recentlyChecked) return@launch
 
-                val remote = cache.fetchRemotePlanetOrNull(normalizedHost) ?: return@launch
-                if (remote.tileTemplate == meta.tileTemplate && meta.tileHost == normalizedHost) {
-                    if (meta.bahrainCached && !speedLimits.hasData()) {
-                        speedLimits.refreshBounds(BahrainBounds)
+                    val remote = cache.fetchRemotePlanetOrNull(normalizedHost) ?: return@launch
+                    if (remote.tileTemplate == meta.tileTemplate && meta.tileHost == normalizedHost) {
+                        if (meta.bahrainCached && !speedLimits.hasData()) {
+                            speedLimits.refreshBounds(BahrainBounds, regionKey = REGION_BAHRAIN)
+                        }
+                        cache.writeMetadata(meta.copy(lastCheckedEpochMs = now))
+                        mutableState.update { it.copy(speedLimitsLoaded = speedLimits.hasData()) }
+                        return@launch
                     }
-                    cache.writeMetadata(meta.copy(lastCheckedEpochMs = now))
-                    mutableState.update { it.copy(speedLimitsLoaded = speedLimits.hasData()) }
-                    return@launch
-                }
 
-                mutableState.update { it.copy(autoUpdating = true) }
-                var committedTemplate: String? = null
-                if (meta.bahrainCached) {
-                    val (_, template) =
-                        cache.prefetchBounds(
-                            tileHost = normalizedHost,
-                            bounds = BahrainBounds,
-                            remotePlanet = remote,
-                        )
-                    if (template != null) committedTemplate = template
-                    speedLimits.refreshBounds(BahrainBounds)
-                }
-                meta.customBounds?.let { custom ->
-                    val (_, template) =
-                        cache.prefetchBounds(
-                            tileHost = normalizedHost,
-                            bounds = custom,
-                            remotePlanet = remote,
-                        )
-                    if (template != null) committedTemplate = template
-                    speedLimits.refreshBounds(custom)
-                }
-
-                val finishedAt = System.currentTimeMillis()
-                val updatedMeta =
-                    if (committedTemplate != null) {
-                        meta.copy(
-                            tileHost = normalizedHost,
-                            tileTemplate = committedTemplate,
-                            lastCheckedEpochMs = finishedAt,
-                            lastUpdatedEpochMs = finishedAt,
-                        )
-                    } else {
-                        meta.copy(lastCheckedEpochMs = finishedAt)
+                    mutableState.update { it.copy(autoUpdating = true) }
+                    var committedTemplate: String? = null
+                    var allRegionsSucceeded = true
+                    if (meta.bahrainCached) {
+                        val (_, template) =
+                            cache.prefetchBounds(
+                                tileHost = normalizedHost,
+                                bounds = BahrainBounds,
+                                remotePlanet = remote,
+                            )
+                        if (template != null) {
+                            committedTemplate = template
+                            speedLimits.refreshBounds(BahrainBounds, regionKey = REGION_BAHRAIN)
+                        } else {
+                            allRegionsSucceeded = false
+                        }
                     }
-                cache.writeMetadata(updatedMeta)
-                val stats = cache.stats()
-                mutableState.update {
-                    it.copy(
-                        stats = stats,
-                        autoUpdating = false,
-                        bahrainCached = updatedMeta.bahrainCached,
-                        speedLimitsLoaded = speedLimits.hasData(),
-                        lastUpdatedEpochMs = updatedMeta.lastUpdatedEpochMs,
-                    )
+                    meta.customBounds?.let { custom ->
+                        val (_, template) =
+                            cache.prefetchBounds(
+                                tileHost = normalizedHost,
+                                bounds = custom,
+                                remotePlanet = remote,
+                            )
+                        if (template != null) {
+                            committedTemplate = template
+                            speedLimits.refreshBounds(custom, regionKey = REGION_CUSTOM)
+                        } else {
+                            allRegionsSucceeded = false
+                        }
+                    }
+
+                    val finishedAt = System.currentTimeMillis()
+                    val updatedMeta =
+                        if (committedTemplate != null && allRegionsSucceeded) {
+                            meta.copy(
+                                tileHost = normalizedHost,
+                                tileTemplate = committedTemplate,
+                                lastCheckedEpochMs = finishedAt,
+                                lastUpdatedEpochMs = finishedAt,
+                            )
+                        } else {
+                            meta
+                        }
+                    if (updatedMeta != meta) {
+                        cache.writeMetadata(updatedMeta)
+                    }
+                    val stats = cache.stats()
+                    mutableState.update {
+                        it.copy(
+                            stats = stats,
+                            autoUpdating = false,
+                            bahrainCached = updatedMeta.bahrainCached,
+                            speedLimitsLoaded = speedLimits.hasData(),
+                            lastUpdatedEpochMs = updatedMeta.lastUpdatedEpochMs,
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    mutableState.update { it.copy(autoUpdating = false) }
+                    throw e
+                } catch (_: Exception) {
+                    mutableState.update { it.copy(autoUpdating = false) }
+                } finally {
+                    autoUpdateInFlight.set(false)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                mutableState.update { it.copy(autoUpdating = false) }
-            } finally {
-                autoUpdateInFlight.set(false)
             }
-        }
     }
 
     private fun startPrefetch(
         tileHost: String,
         bounds: GeoBounds,
         target: MapCacheTarget,
+        regionKey: String,
     ) {
         activeJob?.cancel()
         val normalizedHost = tileHost.trimEnd('/')
@@ -235,12 +307,15 @@ internal class OfflineMapCacheManager private constructor(
                 lastError = null,
             )
         }
-        activeJob =
+        lateinit var launchedJob: Job
+        launchedJob =
             scope.launch {
                 try {
                     val (result, committedTemplate) =
                         cache.prefetchBounds(tileHost = normalizedHost, bounds = bounds) { progress ->
-                            mutableState.update { it.copy(progress = progress) }
+                            if (activeJob === launchedJob) {
+                                mutableState.update { it.copy(progress = progress) }
+                            }
                         }
                     val now = System.currentTimeMillis()
                     val existingMeta = cache.readMetadata()
@@ -258,35 +333,59 @@ internal class OfflineMapCacheManager private constructor(
                         } else {
                             existingMeta
                         }
+                    var speedLimitOk = true
                     if (committedTemplate != null) {
                         cache.writeMetadata(updatedMeta)
-                        speedLimits.refreshBounds(bounds)
+                        speedLimitOk = speedLimits.refreshBounds(bounds, regionKey = regionKey)
                     }
                     val stats = cache.stats()
-                    mutableState.update {
-                        it.copy(
-                            stats = stats,
-                            cachingTarget = null,
-                            progress = null,
-                            bahrainCached = updatedMeta.bahrainCached,
-                            speedLimitsLoaded = speedLimits.hasData(),
-                            lastUpdatedEpochMs = updatedMeta.lastUpdatedEpochMs,
-                            lastError =
-                                if (result.total == 0 || committedTemplate == null) {
-                                    "Could not download map tiles. Check internet connection."
-                                } else {
-                                    null
-                                },
-                        )
+                    if (activeJob === launchedJob) {
+                        mutableState.update {
+                            it.copy(
+                                stats = stats,
+                                cachingTarget = null,
+                                progress = null,
+                                bahrainCached = updatedMeta.bahrainCached,
+                                speedLimitsLoaded = speedLimits.hasData(),
+                                speedLimitError =
+                                    if (committedTemplate != null && !speedLimitOk) {
+                                        "Map tiles cached, but speed limits could not be fetched."
+                                    } else {
+                                        null
+                                    },
+                                lastUpdatedEpochMs = updatedMeta.lastUpdatedEpochMs,
+                                lastError =
+                                    if (result.total == 0 || committedTemplate == null) {
+                                        "Could not download map tiles. Check internet connection."
+                                    } else {
+                                        null
+                                    },
+                            )
+                        }
                     }
                 } catch (e: CancellationException) {
-                    val stats = cache.stats()
-                    mutableState.update {
-                        it.copy(stats = stats, cachingTarget = null, progress = null)
+                    if (activeJob === launchedJob) {
+                        val stats = cache.stats()
+                        mutableState.update {
+                            it.copy(stats = stats, cachingTarget = null, progress = null)
+                        }
                     }
                     throw e
+                } catch (_: Exception) {
+                    if (activeJob === launchedJob) {
+                        val stats = cache.stats()
+                        mutableState.update {
+                            it.copy(
+                                stats = stats,
+                                cachingTarget = null,
+                                progress = null,
+                                lastError = "Could not download map tiles. Check internet connection.",
+                            )
+                        }
+                    }
                 }
             }
+        activeJob = launchedJob
     }
 
     companion object {

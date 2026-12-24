@@ -5,7 +5,9 @@ import com.butcher.launcher.core.common.kmhToDisplayLimit
 import com.butcher.launcher.core.common.mpsToDisplaySpeed
 import com.butcher.launcher.core.location.SpeedSmoother
 import com.butcher.launcher.core.map.BahrainBounds
+import com.butcher.launcher.core.map.SpeedLimitSegment
 import com.butcher.launcher.core.map.boundsAround
+import com.butcher.launcher.core.map.buildSpatialGrid
 import com.butcher.launcher.core.map.parseMaxSpeedKmh
 import com.butcher.launcher.core.map.parseOverpassSegments
 import com.butcher.launcher.core.map.tilesInBounds
@@ -28,8 +30,24 @@ class ButcherCoreTests {
     @Test
     fun localeDefaultsResolveMetricAndImperialCorrectly() {
         val defaults = ButcherSettings()
-        assertFalse(defaults.resolveUseMph(Locale.Builder().setLanguage("en").setRegion("BH").build()))
-        assertFalse(defaults.resolveUseFahrenheit(Locale.Builder().setLanguage("en").setRegion("BH").build()))
+        assertFalse(
+            defaults.resolveUseMph(
+                Locale
+                    .Builder()
+                    .setLanguage("en")
+                    .setRegion("BH")
+                    .build(),
+            ),
+        )
+        assertFalse(
+            defaults.resolveUseFahrenheit(
+                Locale
+                    .Builder()
+                    .setLanguage("en")
+                    .setRegion("BH")
+                    .build(),
+            ),
+        )
         assertTrue(defaults.resolveUseMph(Locale.US))
         assertTrue(defaults.resolveUseFahrenheit(Locale.US))
         assertTrue(defaults.resolveUseMph(Locale.UK))
@@ -40,13 +58,15 @@ class ButcherCoreTests {
     }
 
     @Test
-    fun unitConversionsAreAccurate() {
+    fun unitConversionsAreAccurateAndGuardNonFiniteInputs() {
         assertEquals(100, mpsToDisplaySpeed(27.7778f, useMph = false))
         assertEquals(62, mpsToDisplaySpeed(27.7778f, useMph = true))
+        assertEquals(0, mpsToDisplaySpeed(Float.NaN, useMph = false))
         assertEquals(50, kmhToDisplayLimit(80, useMph = true))
         assertEquals(80, kmhToDisplayLimit(80, useMph = false))
         assertEquals(77, celsiusToDisplayTemp(25.0, useFahrenheit = true))
         assertEquals(25, celsiusToDisplayTemp(25.0, useFahrenheit = false))
+        assertEquals(0, celsiusToDisplayTemp(Double.NaN, useFahrenheit = false))
     }
 
     @Test
@@ -69,7 +89,7 @@ class ButcherCoreTests {
     }
 
     @Test
-    fun overpassMaxspeedParsingHandlesKmhAndMph() {
+    fun overpassMaxspeedParsingAndLongHighwayGridIndexingWork() {
         assertEquals(80, parseMaxSpeedKmh("80"))
         assertEquals(100, parseMaxSpeedKmh("100 km/h"))
         assertEquals(113, parseMaxSpeedKmh("70 mph"))
@@ -94,6 +114,11 @@ class ButcherCoreTests {
         val segments = parseOverpassSegments(sampleJson)
         assertEquals(1, segments.size)
         assertEquals(80, segments.first().maxSpeedKmh)
+
+        // A 5 km highway segment spanning multiple 0.01-deg cells must index into every spanned cell.
+        val longHighway = SpeedLimitSegment(26.1000, 50.5500, 26.1500, 50.5500, 100)
+        val grid = buildSpatialGrid(listOf(longHighway))
+        assertTrue(grid.size >= 5)
     }
 
     @Test
