@@ -14,7 +14,6 @@ import com.butcher.launcher.core.map.readSegmentsFromDisk
 import com.butcher.launcher.core.map.tilesInBounds
 import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ButcherSettings
-import com.butcher.launcher.core.settings.OverspeedAlertMode
 import com.butcher.launcher.core.settings.SpeedUnitPreference
 import com.butcher.launcher.core.settings.TempUnitPreference
 import com.butcher.launcher.core.settings.WeatherProvider
@@ -46,7 +45,9 @@ class ButcherCoreTests {
         assertEquals(SpeedUnitPreference.KMH, defaults.speedUnit)
         assertEquals(TempUnitPreference.CELSIUS, defaults.tempUnit)
         assertEquals(WeatherProvider.LIVE_METAR_OPEN_METEO, defaults.weatherProvider)
-        assertEquals(OverspeedAlertMode.OFF, defaults.overspeedAlertMode)
+        assertEquals(0, defaults.overspeedBufferUnits)
+        assertFalse(defaults.allowMeteredDownloads)
+        assertFalse(defaults.onboardingCompleted)
         assertFalse(defaults.resolveUseMph(Locale.US))
         assertFalse(defaults.resolveUseFahrenheit(Locale.US))
         assertFalse(defaults.resolveUseMph(Locale.UK))

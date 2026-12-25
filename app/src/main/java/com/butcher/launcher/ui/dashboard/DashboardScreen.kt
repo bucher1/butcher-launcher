@@ -3,6 +3,9 @@ package com.butcher.launcher.ui.dashboard
 import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -35,15 +38,19 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,8 +76,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.butcher.launcher.R
 import com.butcher.launcher.core.apps.AppEntry
 import com.butcher.launcher.core.apps.DockItem
@@ -85,7 +96,6 @@ import com.butcher.launcher.core.settings.ButcherSettings
 import com.butcher.launcher.core.settings.ClockFormatPreference
 import com.butcher.launcher.core.settings.MAX_WIDGET_SCALE
 import com.butcher.launcher.core.settings.MIN_WIDGET_SCALE
-import com.butcher.launcher.core.settings.OverspeedAlertMode
 import com.butcher.launcher.core.weather.WeatherForecastSummary
 import com.butcher.launcher.core.weather.WeatherSnapshot
 import com.butcher.launcher.ui.drawer.AppDrawerSheet
@@ -96,7 +106,9 @@ import com.butcher.launcher.ui.theme.GraphiteHairlineDark
 import com.butcher.launcher.ui.theme.GraphiteHairlineLight
 import com.butcher.launcher.ui.theme.LocalButcherDarkTheme
 import com.butcher.launcher.ui.theme.butcherGlass
+import com.composables.icons.lucide.Bell
 import com.composables.icons.lucide.Car
+import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Cloud
 import com.composables.icons.lucide.CloudDrizzle
 import com.composables.icons.lucide.CloudFog
@@ -106,9 +118,11 @@ import com.composables.icons.lucide.CloudSnow
 import com.composables.icons.lucide.CloudSun
 import com.composables.icons.lucide.Compass
 import com.composables.icons.lucide.Globe
+import com.composables.icons.lucide.House
 import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.LocateFixed
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MapPin
 import com.composables.icons.lucide.MessageSquare
 import com.composables.icons.lucide.Mic
 import com.composables.icons.lucide.Minus
@@ -133,6 +147,7 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val MAP_CONTROLS_HIDE_MS = 6_000L
 
@@ -143,9 +158,15 @@ internal fun DashboardScreen(
     onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
     onResetAllSettings: () -> Unit,
     onToggleDockPin: (String) -> Unit,
+    onToggleDrawerPin: (String) -> Unit,
     onReorderDock: (List<String>) -> Unit,
     onResetDock: () -> Unit,
     onToggleHiddenPackage: (String) -> Unit,
+    onOpenAppInfo: (String) -> Unit,
+    onOpenSelfAppInfo: () -> Unit,
+    onUninstallApp: (String) -> Unit,
+    onOpenHomeLauncherSettings: () -> Unit,
+    onCompleteOnboarding: () -> Unit,
     onResetTrip: () -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
     onLaunchDockShortcut: (DockShortcutKind) -> Unit,
@@ -262,12 +283,12 @@ internal fun DashboardScreen(
                 }
             }
 
-            // Top-right: Auto-hiding Map Controls
+            // Middle-right: Auto-hiding vertical Map Controls
             AnimatedVisibility(
                 visible = showMapControls || !isFollowing,
                 enter = fadeIn(),
                 exit = fadeOut(),
-                modifier = Modifier.align(Alignment.TopEnd),
+                modifier = Modifier.align(Alignment.CenterEnd),
             ) {
                 ScaledWidget(scale = state.settings.mapControlsScale) {
                     GraphiteMapControls(
@@ -322,7 +343,7 @@ internal fun DashboardScreen(
                         speed = state.displaySpeed,
                         useMph = state.useMph,
                         speedLimit = state.speedLimitDisplay,
-                        overspeedAlertMode = state.settings.overspeedAlertMode,
+                        overspeedBufferUnits = state.settings.overspeedBufferUnits,
                         hazeState = hazeState,
                         onClick = { showTripStats = true },
                     )
@@ -341,6 +362,19 @@ internal fun DashboardScreen(
                 }
             }
         }
+    }
+
+    if (!state.settings.onboardingCompleted) {
+        PermissionsOnboardingDialog(
+            hasLocationPermission = state.hasLocationPermission,
+            hasMediaPermission = state.music.hasListenerPermission,
+            isDefaultHomeLauncher = state.isDefaultHomeLauncher,
+            onRequestLocationPermission = onRequestLocationPermission,
+            onOpenMediaAccessSettings = onOpenMediaAccessSettings,
+            onOpenSelfAppInfo = onOpenSelfAppInfo,
+            onOpenHomeLauncherSettings = onOpenHomeLauncherSettings,
+            onComplete = onCompleteOnboarding,
+        )
     }
 
     if (showWeatherForecast && state.weatherForecast != null) {
@@ -362,13 +396,24 @@ internal fun DashboardScreen(
     }
 
     if (showDrawer) {
+        val dockAppPackages =
+            remember(state.dockItems) {
+                state.dockItems
+                    .filterIsInstance<DockItem.App>()
+                    .map { it.app.packageName }
+                    .toSet()
+            }
         AppDrawerSheet(
             apps = state.installedApps,
-            pinnedPackages = state.pinnedPackages,
+            dockAppPackages = dockAppPackages,
+            drawerPinnedPackages = state.settings.drawerPinnedPackages,
             hiddenPackages = state.settings.hiddenPackages,
             onLaunchApp = onLaunchApp,
-            onTogglePin = onToggleDockPin,
+            onToggleDockPin = onToggleDockPin,
+            onToggleDrawerPin = onToggleDrawerPin,
             onToggleHide = onToggleHiddenPackage,
+            onOpenAppInfo = onOpenAppInfo,
+            onUninstallApp = onUninstallApp,
             onDismiss = { showDrawer = false },
         )
     }
@@ -382,6 +427,8 @@ internal fun DashboardScreen(
             onToggleHiddenPackage = onToggleHiddenPackage,
             onRequestLocationPermission = onRequestLocationPermission,
             onOpenMediaAccessSettings = onOpenMediaAccessSettings,
+            onOpenSelfAppInfo = onOpenSelfAppInfo,
+            onOpenHomeLauncherSettings = onOpenHomeLauncherSettings,
             onCacheGccCountry = onCacheGccCountry,
             onUpdateAllNow = onUpdateAllNow,
             onCancelMapCache = onCancelMapCache,
@@ -527,11 +574,18 @@ private fun GraphiteSpeedPill(
     speed: Int,
     useMph: Boolean,
     speedLimit: Int?,
-    overspeedAlertMode: OverspeedAlertMode,
+    overspeedBufferUnits: Int,
     hazeState: HazeState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val animatedSpeed by animateFloatAsState(
+        targetValue = speed.toFloat(),
+        animationSpec = tween(durationMillis = 340, easing = LinearOutSlowInEasing),
+        label = "speedometer_interp",
+    )
+    val shownSpeed = animatedSpeed.roundToInt().coerceAtLeast(0)
+
     Row(
         modifier =
             modifier
@@ -551,7 +605,7 @@ private fun GraphiteSpeedPill(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                text = speed.toString(),
+                text = shownSpeed.toString(),
                 style =
                     TextStyle(
                         fontSize = 38.sp,
@@ -572,8 +626,7 @@ private fun GraphiteSpeedPill(
         }
 
         if (speedLimit != null) {
-            val buffer = overspeedAlertMode.bufferUnits
-            val exceeded = buffer != null && speed > speedLimit + buffer
+            val exceeded = overspeedBufferUnits > 0 && speed > speedLimit + overspeedBufferUnits
             Box(
                 modifier =
                     Modifier
@@ -853,12 +906,12 @@ private fun GraphiteMapControls(
     onZoomOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    Column(
         modifier =
             modifier
                 .butcherGlass(shape = RoundedCornerShape(18.dp), hazeState = hazeState)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (!isFollowing) {
             IconButton(onClick = onRecenter) {
@@ -915,9 +968,18 @@ private fun GraphiteDockBar(
     val density = LocalDensity.current
     val slotStridePx = with(density) { 54.dp.toPx() }
 
-    var localItems by remember(dockItems) { mutableStateOf(dockItems) }
+    var localItems by remember { mutableStateOf(dockItems) }
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
+
+    val latestDockItems by rememberUpdatedState(dockItems)
+    val latestOnReorder by rememberUpdatedState(onReorderDock)
+
+    LaunchedEffect(dockItems, draggingId) {
+        if (draggingId == null) {
+            localItems = dockItems
+        }
+    }
 
     Row(
         modifier =
@@ -939,76 +1001,78 @@ private fun GraphiteDockBar(
 
         // Draggable middle icons (Apps & Optional Shortcuts)
         localItems.forEach { item ->
-            val isDragging = draggingId == item.id
-            Box(
-                modifier =
-                    Modifier
-                        .size(46.dp)
-                        .zIndex(if (isDragging) 1f else 0f)
-                        .graphicsLayer {
-                            translationX = if (isDragging) dragOffsetX else 0f
-                            val scale = if (isDragging) 1.16f else 1f
-                            scaleX = scale
-                            scaleY = scale
-                        }.clip(CircleShape)
-                        .then(
-                            if (isDragging) {
-                                Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
-                            } else {
-                                Modifier
-                            },
-                        ).clickable(enabled = draggingId == null) {
-                            when (item) {
-                                is DockItem.App -> onLaunchApp(item.app)
-                                is DockItem.Shortcut -> onLaunchShortcut(item.kind)
-                            }
-                        }.pointerInput(item.id, slotStridePx) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = {
-                                    draggingId = item.id
-                                    dragOffsetX = 0f
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            key(item.id) {
+                val isDragging = draggingId == item.id
+                Box(
+                    modifier =
+                        Modifier
+                            .size(46.dp)
+                            .zIndex(if (isDragging) 1f else 0f)
+                            .graphicsLayer {
+                                translationX = if (isDragging) dragOffsetX else 0f
+                                val scale = if (isDragging) 1.16f else 1f
+                                scaleX = scale
+                                scaleY = scale
+                            }.clip(CircleShape)
+                            .then(
+                                if (isDragging) {
+                                    Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
+                                } else {
+                                    Modifier
                                 },
-                                onDragEnd = {
-                                    val finalIds = localItems.map { it.id }
-                                    draggingId = null
-                                    dragOffsetX = 0f
-                                    onReorderDock(finalIds)
-                                },
-                                onDragCancel = {
-                                    draggingId = null
-                                    dragOffsetX = 0f
-                                    localItems = dockItems
-                                },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    dragOffsetX += dragAmount.x
-                                    val currentIndex = localItems.indexOfFirst { it.id == item.id }
-                                    if (currentIndex >= 0) {
-                                        if (dragOffsetX > slotStridePx * 0.55f &&
-                                            currentIndex < localItems.lastIndex
-                                        ) {
-                                            val updated = localItems.toMutableList()
-                                            val moved = updated.removeAt(currentIndex)
-                                            updated.add(currentIndex + 1, moved)
-                                            localItems = updated
-                                            dragOffsetX -= slotStridePx
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        } else if (dragOffsetX < -slotStridePx * 0.55f && currentIndex > 0) {
-                                            val updated = localItems.toMutableList()
-                                            val moved = updated.removeAt(currentIndex)
-                                            updated.add(currentIndex - 1, moved)
-                                            localItems = updated
-                                            dragOffsetX += slotStridePx
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            ).clickable(enabled = draggingId == null) {
+                                when (item) {
+                                    is DockItem.App -> onLaunchApp(item.app)
+                                    is DockItem.Shortcut -> onLaunchShortcut(item.kind)
+                                }
+                            }.pointerInput(item.id, slotStridePx) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        draggingId = item.id
+                                        dragOffsetX = 0f
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                    onDragEnd = {
+                                        val finalIds = localItems.map { it.id }
+                                        draggingId = null
+                                        dragOffsetX = 0f
+                                        latestOnReorder(finalIds)
+                                    },
+                                    onDragCancel = {
+                                        draggingId = null
+                                        dragOffsetX = 0f
+                                        localItems = latestDockItems
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragOffsetX += dragAmount.x
+                                        val currentIndex = localItems.indexOfFirst { it.id == item.id }
+                                        if (currentIndex >= 0) {
+                                            if (dragOffsetX > slotStridePx * 0.55f &&
+                                                currentIndex < localItems.lastIndex
+                                            ) {
+                                                val updated = localItems.toMutableList()
+                                                val moved = updated.removeAt(currentIndex)
+                                                updated.add(currentIndex + 1, moved)
+                                                localItems = updated
+                                                dragOffsetX -= slotStridePx
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            } else if (dragOffsetX < -slotStridePx * 0.55f && currentIndex > 0) {
+                                                val updated = localItems.toMutableList()
+                                                val moved = updated.removeAt(currentIndex)
+                                                updated.add(currentIndex - 1, moved)
+                                                localItems = updated
+                                                dragOffsetX += slotStridePx
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
                                         }
-                                    }
-                                },
-                            )
-                        },
-                contentAlignment = Alignment.Center,
-            ) {
-                DockItemIcon(item = item, monochromeIcons = monochromeIcons)
+                                    },
+                                )
+                            },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    DockItemIcon(item = item, monochromeIcons = monochromeIcons)
+                }
             }
         }
 
@@ -1071,6 +1135,217 @@ private fun DockItemIcon(
                         modifier = Modifier.size(20.dp),
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionsOnboardingDialog(
+    hasLocationPermission: Boolean,
+    hasMediaPermission: Boolean,
+    isDefaultHomeLauncher: Boolean,
+    onRequestLocationPermission: () -> Unit,
+    onOpenMediaAccessSettings: () -> Unit,
+    onOpenSelfAppInfo: () -> Unit,
+    onOpenHomeLauncherSettings: () -> Unit,
+    onComplete: () -> Unit,
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var triedMediaAccess by remember { mutableStateOf(false) }
+    var waitingForRestrictedUnlock by remember { mutableStateOf(false) }
+    val latestHasMedia by rememberUpdatedState(hasMediaPermission)
+    val latestOpenMedia by rememberUpdatedState(onOpenMediaAccessSettings)
+
+    DisposableEffect(lifecycleOwner) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME && waitingForRestrictedUnlock && !latestHasMedia) {
+                    waitingForRestrictedUnlock = false
+                    latestOpenMedia()
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    Dialog(
+        onDismissRequest = onComplete,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .widthIn(max = 580.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(24.dp),
+                    ).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Welcome to Butcher Launcher",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Grant these permissions so GPS speed, media controls, and the home button work right away.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            OnboardingPermissionRow(
+                icon = Lucide.MapPin,
+                title = "GPS Location",
+                subtitle = "Live map tracking, speedometer & local weather",
+                granted = hasLocationPermission,
+                actionLabel = "Grant",
+                onAction = onRequestLocationPermission,
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OnboardingPermissionRow(
+                    icon = Lucide.Bell,
+                    title = "Media & Notification Access",
+                    subtitle = "Shows current track, artwork & playback controls",
+                    granted = hasMediaPermission,
+                    actionLabel = "Grant",
+                    onAction = {
+                        triedMediaAccess = true
+                        onOpenMediaAccessSettings()
+                    },
+                )
+                if (!hasMediaPermission && triedMediaAccess) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text =
+                                "Blocked as a restricted setting? Tap Open App Info → ⋮ (top right) → " +
+                                    "Allow restricted settings, then press Back.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).padding(end = 10.dp),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                waitingForRestrictedUnlock = true
+                                onOpenSelfAppInfo()
+                            },
+                        ) {
+                            Text("Open App Info")
+                        }
+                    }
+                }
+            }
+
+            OnboardingPermissionRow(
+                icon = Lucide.House,
+                title = "Default Home Launcher",
+                subtitle = "Opens Butcher automatically when pressing Home",
+                granted = isDefaultHomeLauncher,
+                actionLabel = "Set Default",
+                onAction = onOpenHomeLauncherSettings,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onComplete) {
+                    Text("Skip for now")
+                }
+                Button(onClick = onComplete) {
+                    Text("Continue to Launcher")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnboardingPermissionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(20.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (granted) {
+            Row(
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Lucide.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = "Granted",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+        } else {
+            OutlinedButton(onClick = onAction) {
+                Text(actionLabel)
             }
         }
     }

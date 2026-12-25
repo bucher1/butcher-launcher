@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.map
 import java.io.IOException
 import java.util.Locale
 
-private const val MAX_PINNED_APPS = 5
+private const val MAX_PINNED_APPS = 6
 private val Context.dockDataStore: DataStore<Preferences> by preferencesDataStore(name = "butcher_dock")
 
 internal enum class DockShortcutKind(
@@ -161,14 +161,24 @@ internal class DockStore private constructor(
         return ordered
     }
 
-    suspend fun togglePin(packageName: String) {
+    suspend fun togglePin(
+        packageName: String,
+        installedApps: List<AppEntry>,
+    ) {
         dataStore.edit { prefs ->
-            val current =
+            val saved =
                 (prefs[KEY_PINNED] ?: "")
                     .split(',')
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
-                    .toMutableList()
+            // Seed with current default dock apps on first customization so pinning an app
+            // adds it to the dock instead of replacing Music / Nav / Browser.
+            val current =
+                if (saved.isEmpty()) {
+                    resolveDockApps(emptyList(), installedApps).map { it.packageName }.toMutableList()
+                } else {
+                    saved.toMutableList()
+                }
             if (packageName in current) {
                 current.remove(packageName)
             } else {

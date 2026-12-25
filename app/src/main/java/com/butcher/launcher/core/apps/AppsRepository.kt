@@ -3,6 +3,7 @@ package com.butcher.launcher.core.apps
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
 import android.os.Process
 import android.provider.Settings
 import android.util.Log
@@ -139,6 +140,36 @@ internal class AppsRepository private constructor(
                 ?: return false
         return tryStartActivity(intent)
     }
+
+    fun openAppInfo(packageName: String): Boolean =
+        tryStartActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+
+    fun openSelfAppInfo(): Boolean = openAppInfo(context.packageName)
+
+    fun uninstallApp(packageName: String): Boolean =
+        tryStartActivity(
+            Intent(Intent.ACTION_DELETE, "package:$packageName".toUri())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+
+    fun isDefaultHomeLauncher(): Boolean =
+        try {
+            val intent =
+                Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                }
+            val resolved =
+                context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            resolved?.activityInfo?.packageName == context.packageName
+        } catch (_: Exception) {
+            false
+        }
+
+    fun openHomeLauncherSettings(): Boolean =
+        tryStartActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     fun launchDockShortcut(kind: DockShortcutKind): Boolean =
         when (kind) {

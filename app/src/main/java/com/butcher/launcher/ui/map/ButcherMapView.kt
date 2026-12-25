@@ -84,7 +84,7 @@ internal fun ButcherMapView(
     val currentOnline by rememberUpdatedState(online)
     val currentLocation by rememberUpdatedState(location)
     val currentCamera by rememberUpdatedState(camera)
-    val currentOnFollowChange by rememberUpdatedState(onFollowChange)
+    val currentOnFollowChanged by rememberUpdatedState(onFollowChange)
     val currentOnMapTouch by rememberUpdatedState(onMapTouch)
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -110,17 +110,22 @@ internal fun ButcherMapView(
                 when (event) {
                     Lifecycle.Event.ON_RESUME -> {
                         view.onResume()
-                        view.evaluateJavascript("window.onHostResume && window.onHostResume()", null)
-                        val fix = currentLocation
-                        if (pageLoaded && fix != null) {
-                            val bearing = if (fix.hasBearing()) fix.bearing else 0f
-                            val cam = currentCamera
-                            val script =
-                                "window.updateCamera && window.updateCamera(" +
-                                    "${fix.latitude}, ${fix.longitude}, $bearing, ${cam.zoom}, ${cam.tiltDeg}, " +
-                                    "$MARKER_POS_PERCENT, $BOTTOM_SAFE_FRACTION, 0, 0, '$currentMarkerColor')"
-                            view.evaluateJavascript(script, null)
+                        view.resumeTimers()
+                        val pushResume: () -> Unit = {
+                            view.evaluateJavascript("window.onHostResume && window.onHostResume()", null)
+                            val fix = currentLocation
+                            if (pageLoaded && fix != null) {
+                                val bearing = if (fix.hasBearing()) fix.bearing else 0f
+                                val cam = currentCamera
+                                val script =
+                                    "window.updateCamera && window.updateCamera(" +
+                                        "${fix.latitude}, ${fix.longitude}, $bearing, ${cam.zoom}, ${cam.tiltDeg}, " +
+                                        "$MARKER_POS_PERCENT, $BOTTOM_SAFE_FRACTION, 0, 0, '$currentMarkerColor')"
+                                view.evaluateJavascript(script, null)
+                            }
                         }
+                        pushResume()
+                        view.postDelayed(pushResume, 350L)
                     }
 
                     Lifecycle.Event.ON_PAUSE -> {
@@ -214,7 +219,7 @@ internal fun ButcherMapView(
                         ButcherMapBridge(
                             initialStyle = styleUrl,
                             onFollow = { following ->
-                                mainHandler.post { currentOnFollowChange(following) }
+                                mainHandler.post { currentOnFollowChanged(following) }
                             },
                             onFatalError = { detail ->
                                 mainHandler.post {

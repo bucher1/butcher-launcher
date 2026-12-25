@@ -34,15 +34,6 @@ internal enum class WeatherProvider {
     MET_NORWAY,
 }
 
-internal enum class OverspeedAlertMode(
-    val bufferUnits: Int?,
-) {
-    OFF(null),
-    PLUS_0(0),
-    PLUS_5(5),
-    PLUS_10(10),
-}
-
 internal data class SavedLocation(
     val latitude: Double,
     val longitude: Double,
@@ -52,6 +43,7 @@ internal data class SavedLocation(
 internal const val MIN_WIDGET_SCALE = 0.75f
 internal const val MAX_WIDGET_SCALE = 1.50f
 internal const val MAX_MUSIC_AUTO_HIDE_SECONDS = 120
+internal const val MAX_OVERSPEED_BUFFER_UNITS = 30
 
 internal data class ButcherSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
@@ -63,7 +55,8 @@ internal data class ButcherSettings(
     val showDateWithClock: Boolean = true,
     val showWeather: Boolean = true,
     val showSpeedLimit: Boolean = true,
-    val overspeedAlertMode: OverspeedAlertMode = OverspeedAlertMode.OFF,
+    /** 0 = Off (default); 1..30 = highlight red when speed > limit + buffer. */
+    val overspeedBufferUnits: Int = 0,
     val show3dBuildings: Boolean = true,
     val northUp: Boolean = false,
     val mapZoom: Float = 16.5f,
@@ -75,7 +68,10 @@ internal data class ButcherSettings(
     val showDockVoice: Boolean = false,
     val showDockVideo: Boolean = false,
     val showDockVehicle: Boolean = false,
+    val drawerPinnedPackages: Set<String> = emptySet(),
     val hiddenPackages: Set<String> = emptySet(),
+    val allowMeteredDownloads: Boolean = false,
+    val onboardingCompleted: Boolean = false,
     val cacheRadiusKm: Int = 50,
     val statusBarScale: Float = 1.0f,
     val speedometerScale: Float = 1.0f,

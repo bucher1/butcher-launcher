@@ -82,7 +82,7 @@
       ],
       "paint": {
         "fill-antialias": true,
-        "fill-color": "#cde2f4"
+        "fill-color": "#d5dce6"
       }
     },
     {
@@ -276,7 +276,7 @@
         false
       ],
       "paint": {
-        "line-color": "#b2d0eb"
+        "line-color": "#c5cfd9"
       }
     },
     {
@@ -336,7 +336,7 @@
         "line-join": "miter"
       },
       "paint": {
-        "line-color": "#cc8d43",
+        "line-color": "#333a45",
         "line-opacity": 1,
         "line-width": [
           "interpolate",
@@ -401,7 +401,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#f8c987",
+        "line-color": "#525b68",
         "line-width": [
           "interpolate",
           [
@@ -486,7 +486,7 @@
       },
       "paint": {
         "line-color": "#CBD5E1",
-        "line-opacity": 1,
+        "line-opacity": 0.4,
         "line-width": [
           "interpolate",
           [
@@ -847,7 +847,7 @@
         "line-join": "miter"
       },
       "paint": {
-        "line-color": "#b9b9b9",
+        "line-color": "#9ca3af",
         "line-dasharray": [
           12,
           0
@@ -916,14 +916,14 @@
             "class"
           ],
           "trunk",
-          "#fbdca5",
+          "#4b5563",
           "primary",
-          "#fde7bd",
+          "#d1d5db",
           "secondary",
-          "#f4f4f4",
+          "#e5e7eb",
           "tertiary",
-          "#f4f4f4",
-          "#f4f4f4"
+          "#f1f3f5",
+          "#f1f3f5"
         ],
         "line-width": [
           "interpolate",
@@ -982,7 +982,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#d7d7d7",
+        "line-color": "#cbd2da",
         "line-width": 2
       }
     },
@@ -1036,7 +1036,7 @@
         "line-join": "miter"
       },
       "paint": {
-        "line-color": "#cc8d43",
+        "line-color": "#333a45",
         "line-dasharray": [
           2,
           0
@@ -1110,7 +1110,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#f8c987",
+        "line-color": "#525b68",
         "line-width": [
           "interpolate",
           [
@@ -1163,7 +1163,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#e8b675",
+        "line-color": "#667080",
         "line-width": [
           "interpolate",
           [
@@ -1546,7 +1546,7 @@
         "line-join": "miter"
       },
       "paint": {
-        "line-color": "#cc8d43",
+        "line-color": "#333a45",
         "line-dasharray": [
           2,
           0
@@ -1615,7 +1615,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "#f8c987",
+        "line-color": "#525b68",
         "line-width": [
           "interpolate",
           [
@@ -1885,8 +1885,8 @@
         "text-size": 14
       },
       "paint": {
-        "text-color": "#3f6587",
-        "text-halo-color": "#ffffff",
+        "text-color": "#5c6b7a",
+        "text-halo-color": "#f4f6f9",
         "text-halo-width": 1.5
       }
     },
@@ -1958,8 +1958,8 @@
         ]
       },
       "paint": {
-        "text-color": "#3f6587",
-        "text-halo-color": "#ffffff",
+        "text-color": "#5c6b7a",
+        "text-halo-color": "#f4f6f9",
         "text-halo-width": 1.5
       }
     },
@@ -2021,8 +2021,8 @@
         "text-size": 14
       },
       "paint": {
-        "text-color": "#3f6587",
-        "text-halo-color": "#ffffff",
+        "text-color": "#5c6b7a",
+        "text-halo-color": "#f4f6f9",
         "text-halo-width": 1.5
       }
     },
@@ -2076,8 +2076,8 @@
         ]
       },
       "paint": {
-        "text-color": "#555555",
-        "text-halo-color": "#ffffff",
+        "text-color": "#3f4754",
+        "text-halo-color": "#f8fafc",
         "text-halo-width": 0.5
       }
     },
@@ -2152,10 +2152,10 @@
         ]
       },
       "paint": {
-        "text-color": "#555555",
+        "text-color": "#3f4754",
         "text-halo-blur": 0.5,
         "text-halo-width": 1,
-        "text-halo-color": "#ffffff"
+        "text-halo-color": "#f8fafc"
       }
     },
     {
@@ -2215,10 +2215,10 @@
         ]
       },
       "paint": {
-        "text-color": "#555555",
+        "text-color": "#3f4754",
         "text-halo-blur": 0.5,
         "text-halo-width": 1,
-        "text-halo-color": "#ffffff"
+        "text-halo-color": "#f8fafc"
       }
     },
     {

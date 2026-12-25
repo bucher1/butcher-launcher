@@ -12,6 +12,7 @@ import com.butcher.launcher.core.apps.DockItem
 import com.butcher.launcher.core.apps.DockShortcutKind
 import com.butcher.launcher.core.apps.DockStore
 import com.butcher.launcher.core.common.ConnectivityMonitor
+import com.butcher.launcher.core.common.NetworkStatus
 import com.butcher.launcher.core.common.kmhToDisplayLimit
 import com.butcher.launcher.core.common.mpsToDisplaySpeed
 import com.butcher.launcher.core.location.LocationRepository
@@ -58,6 +59,7 @@ internal data class DashboardUiState(
     val settings: ButcherSettings = ButcherSettings(),
     val location: Location? = null,
     val hasLocationPermission: Boolean = false,
+    val isDefaultHomeLauncher: Boolean = false,
     val displaySpeed: Int = 0,
     val useMph: Boolean = false,
     val speedLimitDisplay: Int? = null,
@@ -87,6 +89,13 @@ private data class AppsDockBundle(
     val customOrder: List<String>,
 )
 
+private data class StatusClockBundle(
+    val net: NetworkStatus,
+    val nowMs: Long,
+    val hasLocPerm: Boolean,
+    val isDefaultHome: Boolean,
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class HomeViewModel(
     application: Application,
@@ -109,6 +118,7 @@ internal class HomeViewModel(
     private val networkState = MutableStateFlow(connectivity.statusNow())
     private val latestSettingsState = MutableStateFlow(ButcherSettings())
     private val hasLocationPermissionState = MutableStateFlow(locationRepo.hasLocationPermission())
+    private val isDefaultHomeLauncherState = MutableStateFlow(appsRepo.isDefaultHomeLauncher())
 
     @Volatile
     private var lastSavedLat: Double = Double.NaN
@@ -134,7 +144,7 @@ internal class HomeViewModel(
                                 lon = fix.longitude,
                                 online = true,
                                 provider = latestSettingsState.value.weatherProvider,
-                                metered = net.metered,
+                                metered = net.metered && !latestSettingsState.value.allowMeteredDownloads,
                             )?.let {
                                 weatherState.value = it
                                 weatherForecastState.value = weatherRepo.currentOfflineForecastSummary(now)
@@ -171,14 +181,15 @@ internal class HomeViewModel(
                 .collect { net ->
                     networkState.value = net
                     if (net.online) {
-                        if (!net.metered) {
+                        val allowHeavy = !net.metered || latestSettingsState.value.allowMeteredDownloads
+                        if (allowHeavy) {
                             mapCacheManager.autoUpdateIfNeeded(
                                 tileHost = BuildConfig.MAP_TILE_HOST,
                                 allowHeavyDownloads = true,
                             )
                         }
                         speedTelemetryState.value.location?.let { fix ->
-                            if (!net.metered) {
+                            if (allowHeavy) {
                                 mapCacheManager.ensureSpeedLimitsAroundOnce(fix.latitude, fix.longitude)
                             }
                             weatherRepo
@@ -187,7 +198,7 @@ internal class HomeViewModel(
                                     lon = fix.longitude,
                                     online = true,
                                     provider = latestSettingsState.value.weatherProvider,
-                                    metered = net.metered,
+                                    metered = !allowHeavy,
                                 )?.let {
                                     weatherState.value = it
                                     weatherForecastState.value = weatherRepo.currentOfflineForecastSummary()
@@ -248,7 +259,8 @@ internal class HomeViewModel(
                     persistLastLocationIfMoved(displayFix)
                     val net = networkState.value
                     if (net.online) {
-                        if (!net.metered) {
+                        val allowHeavy = !net.metered || latestSettingsState.value.allowMeteredDownloads
+                        if (allowHeavy) {
                             mapCacheManager.ensureSpeedLimitsAroundOnce(fix.latitude, fix.longitude)
                         }
                         weatherRepo
@@ -257,7 +269,7 @@ internal class HomeViewModel(
                                 lon = fix.longitude,
                                 online = true,
                                 provider = latestSettingsState.value.weatherProvider,
-                                metered = net.metered,
+                                metered = !allowHeavy,
                             )?.let {
                                 weatherState.value = it
                                 weatherForecastState.value = weatherRepo.currentOfflineForecastSummary()
@@ -358,8 +370,9 @@ internal class HomeViewModel(
             networkState,
             clockTickFlow,
             hasLocationPermissionState,
-        ) { net, nowMs, hasLocPerm ->
-            Triple(net, nowMs, hasLocPerm)
+            isDefaultHomeLauncherState,
+        ) { net, nowMs, hasLocPerm, isDefaultHome ->
+            StatusClockBundle(net, nowMs, hasLocPerm, isDefaultHome)
         }
 
     private val appsBundleFlow =
@@ -378,8 +391,7 @@ internal class HomeViewModel(
             musicRepo.stateFlow(),
             appsBundleFlow,
             mapCacheManager.state,
-        ) { core, statusTriple, music, appsBundle, cacheState ->
-            val (net, nowMs, hasLocPerm) = statusTriple
+        ) { core, status, music, appsBundle, cacheState ->
             val speedData = core.speedTelemetry
             val useMph = core.settings.resolveUseMph()
             val rawLimitKmh =
@@ -394,7 +406,8 @@ internal class HomeViewModel(
             DashboardUiState(
                 settings = core.settings,
                 location = speedData.location,
-                hasLocationPermission = hasLocPerm,
+                hasLocationPermission = status.hasLocPerm,
+                isDefaultHomeLauncher = status.isDefaultHome,
                 displaySpeed = mpsToDisplaySpeed(speedData.smoothedMps, useMph),
                 useMph = useMph,
                 speedLimitDisplay = rawLimitKmh?.let { kmhToDisplayLimit(it, useMph) },
@@ -406,14 +419,18 @@ internal class HomeViewModel(
                 pinnedPackages = appsBundle.pinned,
                 dockItems = resolvedDockItems,
                 cacheState = cacheState,
-                online = net.online,
-                metered = net.metered,
-                nowEpochMs = nowMs,
+                online = status.net.online,
+                metered = status.net.metered,
+                nowEpochMs = status.nowMs,
             )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = DashboardUiState(hasLocationPermission = locationRepo.hasLocationPermission()),
+            initialValue =
+                DashboardUiState(
+                    hasLocationPermission = locationRepo.hasLocationPermission(),
+                    isDefaultHomeLauncher = appsRepo.isDefaultHomeLauncher(),
+                ),
         )
 
     fun setForeground(active: Boolean) {
@@ -446,6 +463,7 @@ internal class HomeViewModel(
             hasLocationPermissionState.value = locPerm
             locationRepo.notifyPermissionChanged()
         }
+        isDefaultHomeLauncherState.value = appsRepo.isDefaultHomeLauncher()
         musicRepo.notifyPermissionChanged()
     }
 
@@ -462,7 +480,7 @@ internal class HomeViewModel(
                             lon = fix.longitude,
                             online = true,
                             provider = updated.weatherProvider,
-                            metered = networkState.value.metered,
+                            metered = networkState.value.metered && !updated.allowMeteredDownloads,
                             force = true,
                         )?.let {
                             weatherState.value = it
@@ -485,6 +503,22 @@ internal class HomeViewModel(
         }
     }
 
+    fun toggleDrawerPin(packageName: String) {
+        updateSettings { current ->
+            val next =
+                if (packageName in current.drawerPinnedPackages) {
+                    current.drawerPinnedPackages - packageName
+                } else {
+                    current.drawerPinnedPackages + packageName
+                }
+            current.copy(drawerPinnedPackages = next)
+        }
+    }
+
+    fun completeOnboarding() {
+        updateSettings { it.copy(onboardingCompleted = true) }
+    }
+
     fun resetTrip() {
         lastTripFix = null
         tripStatsState.value = TripStats(startedAtElapsedMs = SystemClock.elapsedRealtime())
@@ -498,7 +532,7 @@ internal class HomeViewModel(
 
     fun toggleDockPin(packageName: String) {
         viewModelScope.launch {
-            dockStore.togglePin(packageName)
+            dockStore.togglePin(packageName, uiState.value.installedApps)
         }
     }
 
@@ -558,6 +592,22 @@ internal class HomeViewModel(
 
     fun launchApp(app: AppEntry) {
         appsRepo.launch(app)
+    }
+
+    fun openAppInfo(packageName: String) {
+        appsRepo.openAppInfo(packageName)
+    }
+
+    fun openSelfAppInfo() {
+        appsRepo.openSelfAppInfo()
+    }
+
+    fun uninstallApp(packageName: String) {
+        appsRepo.uninstallApp(packageName)
+    }
+
+    fun openHomeLauncherSettings() {
+        appsRepo.openHomeLauncherSettings()
     }
 
     fun launchDockShortcut(kind: DockShortcutKind) {

@@ -1,7 +1,5 @@
 package com.butcher.launcher.ui.settings
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,12 +16,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,9 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.butcher.launcher.BuildConfig
 import com.butcher.launcher.R
@@ -58,27 +58,36 @@ import com.butcher.launcher.core.map.GccRegion
 import com.butcher.launcher.core.settings.ButcherSettings
 import com.butcher.launcher.core.settings.ClockFormatPreference
 import com.butcher.launcher.core.settings.MAX_MUSIC_AUTO_HIDE_SECONDS
+import com.butcher.launcher.core.settings.MAX_OVERSPEED_BUFFER_UNITS
 import com.butcher.launcher.core.settings.MAX_WIDGET_SCALE
 import com.butcher.launcher.core.settings.MIN_WIDGET_SCALE
-import com.butcher.launcher.core.settings.OverspeedAlertMode
 import com.butcher.launcher.core.settings.SpeedUnitPreference
 import com.butcher.launcher.core.settings.TempUnitPreference
 import com.butcher.launcher.core.settings.ThemeMode
 import com.butcher.launcher.core.settings.WeatherProvider
 import com.butcher.launcher.ui.dashboard.DashboardUiState
+import com.composables.icons.lucide.Bell
+import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Globe
+import com.composables.icons.lucide.House
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Map
+import com.composables.icons.lucide.MapPin
+import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Music
 import com.composables.icons.lucide.Palette
+import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.RotateCcw
+import com.composables.icons.lucide.Shield
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.X
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private val MUSIC_AUTO_HIDE_PRESETS = listOf(0, 15, 30, 60, 120)
 
 private enum class SettingsTab(
     val label: String,
@@ -88,6 +97,7 @@ private enum class SettingsTab(
     CLOCK_UNITS("Clock & Units", Lucide.Globe),
     MUSIC_DOCK("Music & Dock", Lucide.Music),
     OFFLINE_MAP("Offline Map", Lucide.Map),
+    PERMISSIONS("Permissions", Lucide.Shield),
     SYSTEM("System", Lucide.Info),
 }
 
@@ -101,6 +111,8 @@ internal fun SettingsSheet(
     onToggleHiddenPackage: (String) -> Unit,
     onRequestLocationPermission: () -> Unit,
     onOpenMediaAccessSettings: () -> Unit,
+    onOpenSelfAppInfo: () -> Unit,
+    onOpenHomeLauncherSettings: () -> Unit,
     onCacheGccCountry: (GccRegion) -> Unit,
     onUpdateAllNow: () -> Unit,
     onCancelMapCache: () -> Unit,
@@ -108,7 +120,6 @@ internal fun SettingsSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Opens fully expanded on first tap so all 5 tabs and controls are immediately visible on wide screens.
     val sheetState =
         rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
@@ -151,7 +162,11 @@ internal fun SettingsSheet(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(
-                    modifier = Modifier.width(190.dp).fillMaxHeight(),
+                    modifier =
+                        Modifier
+                            .width(190.dp)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     SettingsTab.entries.forEach { tab ->
@@ -225,7 +240,6 @@ internal fun SettingsSheet(
                             MusicDockTab(
                                 state = state,
                                 onUpdateSettings = onUpdateSettings,
-                                onOpenMediaAccessSettings = onOpenMediaAccessSettings,
                                 onToggleHiddenPackage = onToggleHiddenPackage,
                                 onResetDock = onResetDock,
                             )
@@ -234,6 +248,7 @@ internal fun SettingsSheet(
                         SettingsTab.OFFLINE_MAP -> {
                             OfflineMapTab(
                                 state = state,
+                                onUpdateSettings = onUpdateSettings,
                                 onCacheGccCountry = onCacheGccCountry,
                                 onUpdateAllNow = onUpdateAllNow,
                                 onCancelMapCache = onCancelMapCache,
@@ -241,10 +256,20 @@ internal fun SettingsSheet(
                             )
                         }
 
+                        SettingsTab.PERMISSIONS -> {
+                            PermissionsTab(
+                                hasLocationPermission = state.hasLocationPermission,
+                                hasMediaPermission = state.music.hasListenerPermission,
+                                isDefaultHomeLauncher = state.isDefaultHomeLauncher,
+                                onRequestLocationPermission = onRequestLocationPermission,
+                                onOpenMediaAccessSettings = onOpenMediaAccessSettings,
+                                onOpenSelfAppInfo = onOpenSelfAppInfo,
+                                onOpenHomeLauncherSettings = onOpenHomeLauncherSettings,
+                            )
+                        }
+
                         SettingsTab.SYSTEM -> {
                             SystemTab(
-                                hasLocationPermission = state.hasLocationPermission,
-                                onRequestLocationPermission = onRequestLocationPermission,
                                 onRequestResetAll = { showResetDialog = true },
                             )
                         }
@@ -507,22 +532,67 @@ private fun ColumnScope.ClockUnitsTab(
         onCheckedChange = { enabled -> onUpdateSettings { it.copy(showSpeedLimit = enabled) } },
     )
     if (settings.showSpeedLimit) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SettingChoiceRow(
-                title = "Overspeed Highlight",
-                options = OverspeedAlertMode.entries,
-                selected = settings.overspeedAlertMode,
-                labelOf = { mode ->
-                    val buf = mode.bufferUnits
-                    if (buf == null) "Off" else "+$buf $speedUnitLabel"
-                },
-                onSelect = { mode -> onUpdateSettings { it.copy(overspeedAlertMode = mode) } },
-            )
-            Text(
-                text = "Off by default. When enabled, highlights the speed sign red above limit + buffer.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        val buffer = settings.overspeedBufferUnits.coerceIn(0, MAX_OVERSPEED_BUFFER_UNITS)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(text = "Overspeed Highlight", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = "Off at 0. Increase by 1 $speedUnitLabel to match local radar tolerance.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilledTonalIconButton(
+                    onClick = {
+                        onUpdateSettings {
+                            it.copy(overspeedBufferUnits = (buffer - 1).coerceAtLeast(0))
+                        }
+                    },
+                    enabled = buffer > 0,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Lucide.Minus,
+                        contentDescription = "Decrease buffer",
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Text(
+                    text = if (buffer == 0) "Off" else "+$buffer $speedUnitLabel",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier =
+                        Modifier
+                            .widthIn(min = 84.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                )
+                FilledTonalIconButton(
+                    onClick = {
+                        onUpdateSettings {
+                            it.copy(overspeedBufferUnits = (buffer + 1).coerceAtMost(MAX_OVERSPEED_BUFFER_UNITS))
+                        }
+                    },
+                    enabled = buffer < MAX_OVERSPEED_BUFFER_UNITS,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Lucide.Plus,
+                        contentDescription = "Increase buffer",
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -532,63 +602,122 @@ private fun ColumnScope.ClockUnitsTab(
 private fun ColumnScope.MusicDockTab(
     state: DashboardUiState,
     onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
-    onOpenMediaAccessSettings: () -> Unit,
     onToggleHiddenPackage: (String) -> Unit,
     onResetDock: () -> Unit,
 ) {
     val autoHideSec = state.settings.musicAutoHideSeconds.coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
-    val autoHideSliderState =
-        rememberSliderState(
-            value = autoHideSec.toFloat(),
-            steps = MAX_MUSIC_AUTO_HIDE_SECONDS - 1,
-            trackRange = 0f..MAX_MUSIC_AUTO_HIDE_SECONDS.toFloat(),
-        )
-    LaunchedEffect(autoHideSec) {
-        val target = autoHideSec.toFloat()
-        if (autoHideSliderState.value != target) {
-            autoHideSliderState.value = target
-        }
-    }
-    Column {
-        val displaySec = autoHideSliderState.value.roundToInt().coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
-        Text(
-            text = "Music Auto-Hide Delay: ${formatAutoHideDelay(displaySec)}",
-            style = MaterialTheme.typography.titleSmall,
-        )
-        Text(
-            text = "Slide to Off (0s) to keep the music bar always visible, or pick any 1-second delay.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Slider(
-            state = autoHideSliderState,
-            onValueChange = { raw -> autoHideSliderState.value = raw },
-            onValueChangeFinished = {
-                val sec = autoHideSliderState.value.roundToInt().coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
-                onUpdateSettings {
-                    it.copy(
-                        musicAutoHideSeconds = sec,
-                        musicAutoHideWhenIdle = sec > 0,
-                    )
-                }
-            },
-        )
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f))
+                .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = "Media Notification Access", style = MaterialTheme.typography.titleSmall)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Music Auto-Hide Delay",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = "Hide the music bar after playback pauses, or pick Off to keep it visible.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(
-                text = if (state.music.hasListenerPermission) "Granted" else "Required to show track & controls",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = formatAutoHideDelay(autoHideSec),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
             )
         }
-        OutlinedButton(onClick = onOpenMediaAccessSettings) {
-            Text(if (state.music.hasListenerPermission) "Manage" else "Grant")
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            MUSIC_AUTO_HIDE_PRESETS.forEach { presetSec ->
+                FilterChip(
+                    selected = autoHideSec == presetSec,
+                    onClick = {
+                        onUpdateSettings {
+                            it.copy(
+                                musicAutoHideSeconds = presetSec,
+                                musicAutoHideWhenIdle = presetSec > 0,
+                            )
+                        }
+                    },
+                    label = { Text(formatAutoHideDelay(presetSec)) },
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilledTonalIconButton(
+                onClick = {
+                    val next = (autoHideSec - 1).coerceAtLeast(0)
+                    onUpdateSettings {
+                        it.copy(musicAutoHideSeconds = next, musicAutoHideWhenIdle = next > 0)
+                    }
+                },
+                enabled = autoHideSec > 0,
+                modifier = Modifier.size(34.dp),
+            ) {
+                Icon(imageVector = Lucide.Minus, contentDescription = "Decrease 1s", modifier = Modifier.size(15.dp))
+            }
+            val autoHideSliderState =
+                rememberSliderState(
+                    value = autoHideSec.toFloat(),
+                    steps = MAX_MUSIC_AUTO_HIDE_SECONDS - 1,
+                    trackRange = 0f..MAX_MUSIC_AUTO_HIDE_SECONDS.toFloat(),
+                )
+            LaunchedEffect(autoHideSec) {
+                val target = autoHideSec.toFloat()
+                if (autoHideSliderState.value != target) {
+                    autoHideSliderState.value = target
+                }
+            }
+            Slider(
+                state = autoHideSliderState,
+                onValueChange = { raw -> autoHideSliderState.value = raw },
+                onValueChangeFinished = {
+                    val sec = autoHideSliderState.value.roundToInt().coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
+                    onUpdateSettings {
+                        it.copy(
+                            musicAutoHideSeconds = sec,
+                            musicAutoHideWhenIdle = sec > 0,
+                        )
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+            FilledTonalIconButton(
+                onClick = {
+                    val next = (autoHideSec + 1).coerceAtMost(MAX_MUSIC_AUTO_HIDE_SECONDS)
+                    onUpdateSettings {
+                        it.copy(musicAutoHideSeconds = next, musicAutoHideWhenIdle = next > 0)
+                    }
+                },
+                enabled = autoHideSec < MAX_MUSIC_AUTO_HIDE_SECONDS,
+                modifier = Modifier.size(34.dp),
+            ) {
+                Icon(imageVector = Lucide.Plus, contentDescription = "Increase 1s", modifier = Modifier.size(15.dp))
+            }
         }
     }
 
@@ -663,6 +792,7 @@ private fun ColumnScope.MusicDockTab(
 @Composable
 private fun ColumnScope.OfflineMapTab(
     state: DashboardUiState,
+    onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
     onCacheGccCountry: (GccRegion) -> Unit,
     onUpdateAllNow: () -> Unit,
     onCancelMapCache: () -> Unit,
@@ -700,15 +830,30 @@ private fun ColumnScope.OfflineMapTab(
         )
         Text(
             text =
-                if (state.online && state.metered) {
-                    "Metered hotspot detected — heavy background updates paused to save data."
-                } else {
-                    "Auto-updates on Wi-Fi only when stale; skips heavy downloads on mobile hotspots."
+                when {
+                    state.settings.allowMeteredDownloads -> {
+                        "Mobile hotspot downloads enabled — map & speed-limit updates allowed on metered connections."
+                    }
+
+                    state.online && state.metered -> {
+                        "Metered hotspot detected — heavy background updates paused to save data."
+                    }
+
+                    else -> {
+                        "Auto-updates on Wi-Fi only when stale; enable the toggle below to update over a phone hotspot."
+                    }
                 },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+
+    SettingSwitchRow(
+        title = "Allow Downloads on Mobile Hotspot",
+        subtitle = "Temporarily unlock automatic map & speed-limit updates over metered mobile hotspots",
+        checked = state.settings.allowMeteredDownloads,
+        onCheckedChange = { enabled -> onUpdateSettings { it.copy(allowMeteredDownloads = enabled) } },
+    )
 
     // 2. Unified GCC Countries (Map + Speed Limits together, Bahrain pinned first)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -757,7 +902,7 @@ private fun ColumnScope.OfflineMapTab(
         )
     }
 
-    // 3. Progress or exactly 3 decluttered action buttons
+    // 3. Progress or action buttons
     if (cache.isCaching) {
         val targetLabel = cache.cachingLabel ?: "Map"
         if (cache.cachingSpeedLimitsPhase) {
@@ -830,44 +975,175 @@ private fun ColumnScope.OfflineMapTab(
 }
 
 @Composable
-private fun ColumnScope.SystemTab(
+private fun ColumnScope.PermissionsTab(
     hasLocationPermission: Boolean,
+    hasMediaPermission: Boolean,
+    isDefaultHomeLauncher: Boolean,
     onRequestLocationPermission: () -> Unit,
-    onRequestResetAll: () -> Unit,
+    onOpenMediaAccessSettings: () -> Unit,
+    onOpenSelfAppInfo: () -> Unit,
+    onOpenHomeLauncherSettings: () -> Unit,
 ) {
-    val context = LocalContext.current
+    Text(
+        text = "Check and grant every permission Butcher Launcher needs in one place.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    PermissionStatusCard(
+        icon = Lucide.MapPin,
+        title = "GPS Location",
+        subtitle =
+            if (hasLocationPermission) {
+                "Granted — live map tracking, speedometer & local weather active"
+            } else {
+                "Required for GPS speedometer, live map & local weather"
+            },
+        granted = hasLocationPermission,
+        actionLabel = if (hasLocationPermission) null else "Grant",
+        onAction = onRequestLocationPermission,
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PermissionStatusCard(
+            icon = Lucide.Bell,
+            title = "Notification & Media Access",
+            subtitle =
+                if (hasMediaPermission) {
+                    "Granted — music track info & playback controls active"
+                } else {
+                    "Required to display now-playing music & controls"
+                },
+            granted = hasMediaPermission,
+            actionLabel = if (hasMediaPermission) "Manage" else "Grant",
+            onAction = onOpenMediaAccessSettings,
+        )
+        if (!hasMediaPermission) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Android 13+ sideloaded APK? Tap Open App Info → ⋮ (top right) → Allow restricted settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                )
+                OutlinedButton(onClick = onOpenSelfAppInfo) {
+                    Text("Open App Info")
+                }
+            }
+        }
+    }
+
+    PermissionStatusCard(
+        icon = Lucide.House,
+        title = "Default Home Launcher",
+        subtitle =
+            if (isDefaultHomeLauncher) {
+                "Active — Butcher opens when you press Home"
+            } else {
+                "Set Butcher as your car's default home screen"
+            },
+        granted = isDefaultHomeLauncher,
+        actionLabel = if (isDefaultHomeLauncher) "Change" else "Set Default",
+        onAction = onOpenHomeLauncherSettings,
+    )
+}
+
+@Composable
+private fun PermissionStatusCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    actionLabel: String?,
+    onAction: () -> Unit,
+) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = "Location Permission", style = MaterialTheme.typography.titleSmall)
-            Text(
-                text = if (hasLocationPermission) "Granted" else "Needed for GPS speedometer & live map",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(20.dp),
             )
-        }
-        if (!hasLocationPermission) {
-            Button(onClick = onRequestLocationPermission) {
-                Text("Grant")
-            }
-        }
-    }
-    OutlinedButton(
-        onClick = {
-            try {
-                context.startActivity(
-                    Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    if (granted) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Lucide.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = "Granted",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            } catch (_: Exception) {
-                // Device does not expose ACTION_HOME_SETTINGS.
             }
-        },
-    ) {
-        Text("Set as Default Home Launcher")
+        }
+        if (actionLabel != null) {
+            if (granted) {
+                OutlinedButton(onClick = onAction) {
+                    Text(actionLabel)
+                }
+            } else {
+                Button(onClick = onAction) {
+                    Text(actionLabel)
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun ColumnScope.SystemTab(onRequestResetAll: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = "Butcher Launcher ${BuildConfig.VERSION_NAME}",
@@ -923,8 +1199,8 @@ private fun SettingSwitchRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(text = title, style = MaterialTheme.typography.titleSmall)
