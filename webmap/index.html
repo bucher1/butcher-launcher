@@ -86,20 +86,40 @@
             .self-marker svg {
                 display: block;
                 position: relative;
+                z-index: 2;
+                filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.55))
+                    drop-shadow(0 0 10px var(--marker-color, #3367d6));
+            }
+            .self-marker .halo-ring {
+                position: absolute;
+                left: 50%;
+                top: 50%;
+                width: 66px;
+                height: 66px;
+                margin: -33px 0 0 -33px;
+                border-radius: 50%;
+                border: 1.5px solid var(--marker-color, #3367d6);
+                background: radial-gradient(
+                    circle,
+                    var(--marker-color, #3367d6) 0%,
+                    transparent 72%
+                );
+                opacity: 0.34;
                 z-index: 1;
+                box-sizing: border-box;
             }
             .self-marker .ripple {
                 position: absolute;
                 left: 50%;
                 top: 50%;
-                width: 64px;
-                height: 64px;
-                margin: -32px 0 0 -32px;
+                width: 84px;
+                height: 84px;
+                margin: -42px 0 0 -42px;
                 border-radius: 50%;
-                background: var(--marker-color, #3367d6);
+                background: transparent;
                 border: 1.5px solid var(--marker-color, #3367d6);
                 box-sizing: border-box;
-                animation: marker-ripple 2.8s linear infinite;
+                animation: marker-ripple 2.8s ease-out infinite;
             }
             @keyframes marker-ripple {
                 0% {
@@ -117,7 +137,8 @@
             .self-marker.stale svg {
                 filter: grayscale(1);
             }
-            .self-marker.stale .ripple {
+            .self-marker.stale .ripple,
+            .self-marker.stale .halo-ring {
                 display: none;
             }
             /* Style-swap cross-fade (OSM backend only): a frozen capture of the
@@ -143,18 +164,26 @@
         <div id="self-marker" class="self-marker">
             <!-- Decorative self-location chevron; the host UI owns the accessible name. -->
             <span class="ripple"></span>
+            <span class="halo-ring"></span>
             <svg
-                width="34"
-                height="34"
-                viewBox="0 0 30 30"
+                width="42"
+                height="42"
+                viewBox="0 0 44 44"
                 xmlns="http://www.w3.org/2000/svg"
                 aria-hidden="true"
             >
+                <!-- First path receives live theme markerColor fill from chevron.ts -->
+                <path d="M22 4 L38 37 L22 29 L6 37 Z" fill="#3367D6" stroke="none" />
+                <!-- Left specular highlight facet -->
+                <polygon points="22,4 6,37 22,29" fill="rgba(255,255,255,0.20)" />
+                <!-- Right shaded 3D bevel facet -->
+                <polygon points="22,4 38,37 22,29" fill="rgba(0,0,0,0.24)" />
+                <!-- Crisp outer specular rim -->
                 <path
-                    d="M15 0 L30 30 L15 21.6 L0 30 Z"
-                    fill="#3367D6"
-                    stroke="#FFFFFF"
-                    stroke-width="1.5"
+                    d="M22 4 L38 37 L22 29 L6 37 Z"
+                    fill="none"
+                    stroke="rgba(255,255,255,0.94)"
+                    stroke-width="1.8"
                     stroke-linejoin="round"
                 />
             </svg>

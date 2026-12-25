@@ -74,6 +74,8 @@ internal fun ButcherMapView(
     onMapTouch: () -> Unit,
     onFollowChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    bottomSafeFraction: Float = BOTTOM_SAFE_FRACTION,
+    leftSafeFraction: Float = 0f,
 ) {
     val context = LocalContext.current
     val themeSpec = LocalButcherThemeSpec.current
@@ -97,6 +99,8 @@ internal fun ButcherMapView(
     val bgColorInt = remember(mapPalette.bgHex) { mapPalette.bgHex.toColorInt() }
     val styleKey = "${themeSpec.preset.name}:$styleUrl"
     val currentMarkerColor by rememberUpdatedState(markerColor)
+    val currentBottomSafe by rememberUpdatedState(bottomSafeFraction)
+    val currentLeftSafe by rememberUpdatedState(leftSafeFraction)
     var appliedStyleKey by remember { mutableStateOf("") }
     var initialLoadedStyleUrl by remember { mutableStateOf("") }
     val allowedTileHosts =
@@ -121,7 +125,8 @@ internal fun ButcherMapView(
                                 val script =
                                     "window.updateCamera && window.updateCamera(" +
                                         "${fix.latitude}, ${fix.longitude}, $bearing, ${cam.zoom}, ${cam.tiltDeg}, " +
-                                        "$MARKER_POS_PERCENT, $BOTTOM_SAFE_FRACTION, 0, 0, '$currentMarkerColor')"
+                                        "$MARKER_POS_PERCENT, $currentBottomSafe, 0, " +
+                                        "$currentLeftSafe, '$currentMarkerColor')"
                                 view.evaluateJavascript(script, null)
                             }
                         }
@@ -196,7 +201,16 @@ internal fun ButcherMapView(
         view.evaluateJavascript("window.setFollow && window.setFollow(true)", null)
     }
 
-    LaunchedEffect(pageLoaded, location, camera.zoom, camera.tiltDeg, markerColor, webViewRef) {
+    LaunchedEffect(
+        pageLoaded,
+        location,
+        camera.zoom,
+        camera.tiltDeg,
+        markerColor,
+        bottomSafeFraction,
+        leftSafeFraction,
+        webViewRef,
+    ) {
         val view = webViewRef ?: return@LaunchedEffect
         val fix = location ?: return@LaunchedEffect
         if (!pageLoaded) return@LaunchedEffect
@@ -204,7 +218,7 @@ internal fun ButcherMapView(
         val script =
             "window.updateCamera && window.updateCamera(" +
                 "${fix.latitude}, ${fix.longitude}, $bearing, ${camera.zoom}, ${camera.tiltDeg}, " +
-                "$MARKER_POS_PERCENT, $BOTTOM_SAFE_FRACTION, 0, 0, '$markerColor')"
+                "$MARKER_POS_PERCENT, $bottomSafeFraction, 0, $leftSafeFraction, '$markerColor')"
         view.evaluateJavascript(script, null)
     }
 

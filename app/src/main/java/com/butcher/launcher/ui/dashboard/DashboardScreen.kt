@@ -213,6 +213,16 @@ internal fun DashboardScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
+        val (mapBottomSafe, mapLeftSafe) =
+            when (state.settings.hudLayout) {
+                HudLayoutStyle.FLOATING_GLASS -> 0.16f to 0f
+                HudLayoutStyle.INTEGRATED_CONSOLE -> 0.14f to 0f
+                HudLayoutStyle.SPORT_GAUGE -> 0.44f to 0f
+                HudLayoutStyle.SPLIT_DECK -> 0.10f to 0.28f
+                HudLayoutStyle.HORIZON_MINIMAL -> 0.26f to 0f
+                HudLayoutStyle.VERTICAL_RAIL -> 0.14f to 0.08f
+            }
+
         // 1. Full-bleed center-locked 3D map — registered as the Haze frosted-glass backdrop source.
         ButcherMapView(
             location = state.location,
@@ -222,6 +232,8 @@ internal fun DashboardScreen(
             recenterNonce = recenterNonce,
             onMapTouch = { mapTouchNonce++ },
             onFollowChange = { following -> isFollowing = following },
+            bottomSafeFraction = mapBottomSafe,
+            leftSafeFraction = mapLeftSafe,
             modifier = Modifier.fillMaxSize().hazeSource(hazeState),
         )
 
