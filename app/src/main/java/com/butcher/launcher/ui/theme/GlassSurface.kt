@@ -19,16 +19,16 @@ import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
 
 /**
- * Theme-aware frosted glass modifier powered by Haze real-time blur,
- * a subtle top-edge specular sheen, crisp 1dp themed hairline border,
- * and Android keep-clear registration.
+ * Theme-aware frosted glass modifier powered by Haze real-time blur in
+ * [HazePerformanceMode.Performance] (fast downsampled blur that never stalls
+ * RenderThread over the hardware-layer WebView), with a crisp top-lit bevel border.
  */
 @Composable
 internal fun Modifier.butcherGlass(
     shape: Shape,
     hazeState: HazeState,
-    blurRadius: Dp = 24.dp,
-    tintAlpha: Float = 0.76f,
+    blurRadius: Dp = 16.dp,
+    tintAlpha: Float = 0.78f,
 ): Modifier {
     val spec = LocalButcherThemeSpec.current
     val baseSurface = spec.glassSurface
@@ -38,20 +38,28 @@ internal fun Modifier.butcherGlass(
             Brush.verticalGradient(
                 colors =
                     listOf(
-                        Color.White.copy(alpha = 0.08f),
+                        Color.White.copy(alpha = 0.09f),
                         Color.Transparent,
-                        Color.Black.copy(alpha = 0.14f),
+                        Color.Black.copy(alpha = 0.12f),
                     ),
             )
         } else {
             Brush.verticalGradient(
                 colors =
                     listOf(
-                        Color.White.copy(alpha = 0.35f),
+                        Color.White.copy(alpha = 0.36f),
                         Color.Transparent,
                     ),
             )
         }
+    val borderBrush =
+        Brush.verticalGradient(
+            colors =
+                listOf(
+                    if (spec.isDark) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.85f),
+                    hairline,
+                ),
+        )
     return this
         .preferKeepClear()
         .clip(shape)
@@ -63,7 +71,7 @@ internal fun Modifier.butcherGlass(
                     colorEffects(listOf(HazeColorEffect.tint(baseSurface.copy(alpha = tintAlpha))))
                     blurRadius(blurRadius)
                 },
-            performanceMode = HazePerformanceMode.Quality,
+            performanceMode = HazePerformanceMode.Performance,
         ).background(sheenBrush)
-        .border(width = 1.dp, color = hairline, shape = shape)
+        .border(width = 1.2.dp, brush = borderBrush, shape = shape)
 }

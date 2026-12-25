@@ -4,12 +4,12 @@ import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -42,22 +43,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -76,6 +75,7 @@ import com.butcher.launcher.core.common.celsiusToDisplayTemp
 import com.butcher.launcher.core.music.MusicState
 import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ClockFormatPreference
+import com.butcher.launcher.ui.theme.LocalButcherFontFamily
 import com.butcher.launcher.ui.theme.LocalButcherThemeSpec
 import com.butcher.launcher.ui.theme.butcherGlass
 import com.composables.icons.lucide.LayoutGrid
@@ -90,9 +90,7 @@ import dev.chrisbanes.haze.HazeState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+import kotlin.math.abs
 
 internal data class ClockDisplayParts(
     val timeDigits: String,
@@ -126,10 +124,10 @@ internal fun rememberClockDisplayParts(
 
 /**
  * Unified reorderable dock where EVERY icon — including App Drawer and Settings —
- * can be long-pressed and dragged smoothly into any position, horizontally or vertically.
+ * can be tapped or long-pressed and dragged smoothly into any position, horizontally or vertically.
  *
- * NOTE: Keep `.clickable` always enabled and guard inside the click lambda so toggling
- * `draggingId` on long-press start never tears down the active pointer stream.
+ * Uses a single container-level [pointerInput] with [awaitEachGesture] so child re-keying
+ * during index swaps can never cancel the active pointer stream or conflict with child clicks.
  */
 @Composable
 internal fun UnifiedDraggableDock(
@@ -148,19 +146,22 @@ internal fun UnifiedDraggableDock(
     slotSize: Dp = 46.dp,
     iconSize: Dp = 24.dp,
     spacing: Dp = 8.dp,
-    containerShape: Shape = RoundedCornerShape(20.dp),
+    containerShape: Shape = RoundedCornerShape(8.dp),
     withGlassContainer: Boolean = true,
 ) {
     val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
-    val slotStridePx = with(density) { (slotSize + spacing).toPx() }
 
     var localItems by remember { mutableStateOf(dockItems) }
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
+    var containerMainAxisPx by remember { mutableIntStateOf(0) }
 
     val latestDockItems by rememberUpdatedState(dockItems)
     val latestOnReorder by rememberUpdatedState(onReorderDock)
+    val latestOnLaunchApp by rememberUpdatedState(onLaunchApp)
+    val latestOnLaunchShortcut by rememberUpdatedState(onLaunchShortcut)
+    val latestOnOpenDrawer by rememberUpdatedState(onOpenDrawer)
+    val latestOnOpenSettings by rememberUpdatedState(onOpenSettings)
 
     LaunchedEffect(dockItems, draggingId) {
         if (draggingId == null) {
@@ -168,16 +169,119 @@ internal fun UnifiedDraggableDock(
         }
     }
 
+    val gestureModifier =
+        Modifier
+            .onSizeChanged { sz ->
+                containerMainAxisPx = if (vertical) sz.height else sz.width
+            }.pointerInput(vertical) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val items = localItems
+                    if (items.isEmpty()) return@awaitEachGesture
+                    val mainSpan = containerMainAxisPx.toFloat().coerceAtLeast(1f)
+                    val stride = mainSpan / items.size.toFloat()
+                    val downCoord = if (vertical) down.position.y else down.position.x
+                    val startIdx = (downCoord / stride).toInt().coerceIn(0, items.lastIndex)
+                    val targetItem = items[startIdx]
+
+                    var longPressed = false
+                    var movedBeyondSlop = false
+                    val slop = viewConfiguration.touchSlop
+                    val longPressMs = viewConfiguration.longPressTimeoutMillis
+
+                    try {
+                        withTimeout(longPressMs) {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null || !change.pressed) {
+                                    break
+                                }
+                                val delta = change.position - down.position
+                                if (abs(delta.x) > slop || abs(delta.y) > slop) {
+                                    movedBeyondSlop = true
+                                    break
+                                }
+                            }
+                        }
+                    } catch (_: PointerEventTimeoutCancellationException) {
+                        longPressed = true
+                    }
+
+                    if (!longPressed) {
+                        if (!movedBeyondSlop) {
+                            when (targetItem) {
+                                DockItem.Drawer -> latestOnOpenDrawer()
+                                DockItem.Settings -> latestOnOpenSettings()
+                                is DockItem.App -> latestOnLaunchApp(targetItem.app)
+                                is DockItem.Shortcut -> latestOnLaunchShortcut(targetItem.kind)
+                            }
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    // Enter smooth long-press drag mode on the container
+                    draggingId = targetItem.id
+                    dragOffset = 0f
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+
+                    var cancelled = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null || !change.pressed) {
+                            break
+                        }
+                        val moveDelta = change.positionChange()
+                        change.consume()
+                        dragOffset += if (vertical) moveDelta.y else moveDelta.x
+                        val curItems = localItems
+                        val curIdx = curItems.indexOfFirst { it.id == targetItem.id }
+                        if (curIdx >= 0) {
+                            if (dragOffset > stride * 0.55f && curIdx < curItems.lastIndex) {
+                                val updated = curItems.toMutableList()
+                                val moved = updated.removeAt(curIdx)
+                                updated.add(curIdx + 1, moved)
+                                localItems = updated
+                                dragOffset -= stride
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            } else if (dragOffset < -stride * 0.55f && curIdx > 0) {
+                                val updated = curItems.toMutableList()
+                                val moved = updated.removeAt(curIdx)
+                                updated.add(curIdx - 1, moved)
+                                localItems = updated
+                                dragOffset += stride
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        }
+                        if (change.isConsumed && !change.pressed) {
+                            cancelled = false
+                            break
+                        }
+                    }
+
+                    val finalIds = localItems.map { it.id }
+                    draggingId = null
+                    dragOffset = 0f
+                    if (cancelled) {
+                        localItems = latestDockItems
+                    } else {
+                        latestOnReorder(finalIds)
+                    }
+                }
+            }
+
     val containerModifier =
         if (withGlassContainer) {
             modifier
                 .butcherGlass(shape = containerShape, hazeState = hazeState)
+                .then(gestureModifier)
                 .padding(
                     horizontal = if (vertical) 6.dp else 12.dp,
                     vertical = if (vertical) 10.dp else 5.dp,
                 )
         } else {
-            modifier
+            modifier.then(gestureModifier)
         }
 
     val renderSlot: @Composable (DockItem) -> Unit = { item ->
@@ -194,69 +298,17 @@ internal fun UnifiedDraggableDock(
                             } else {
                                 translationX = if (isDragging) dragOffset else 0f
                             }
-                            val scale = if (isDragging) 1.16f else 1f
+                            val scale = if (isDragging) 1.18f else 1f
                             scaleX = scale
                             scaleY = scale
-                        }.clip(CircleShape)
+                        }.clip(RoundedCornerShape(8.dp))
                         .then(
                             if (isDragging) {
-                                Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f))
+                                Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f))
                             } else {
                                 Modifier
                             },
-                        ).pointerInput(item.id, slotStridePx, vertical) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = {
-                                    draggingId = item.id
-                                    dragOffset = 0f
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                },
-                                onDragEnd = {
-                                    val finalIds = localItems.map { it.id }
-                                    draggingId = null
-                                    dragOffset = 0f
-                                    latestOnReorder(finalIds)
-                                },
-                                onDragCancel = {
-                                    draggingId = null
-                                    dragOffset = 0f
-                                    localItems = latestDockItems
-                                },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    dragOffset += if (vertical) dragAmount.y else dragAmount.x
-                                    val currentIndex = localItems.indexOfFirst { it.id == item.id }
-                                    if (currentIndex >= 0) {
-                                        if (dragOffset > slotStridePx * 0.55f &&
-                                            currentIndex < localItems.lastIndex
-                                        ) {
-                                            val updated = localItems.toMutableList()
-                                            val moved = updated.removeAt(currentIndex)
-                                            updated.add(currentIndex + 1, moved)
-                                            localItems = updated
-                                            dragOffset -= slotStridePx
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        } else if (dragOffset < -slotStridePx * 0.55f && currentIndex > 0) {
-                                            val updated = localItems.toMutableList()
-                                            val moved = updated.removeAt(currentIndex)
-                                            updated.add(currentIndex - 1, moved)
-                                            localItems = updated
-                                            dragOffset += slotStridePx
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
-                                    }
-                                },
-                            )
-                        }.clickable {
-                            if (draggingId == null) {
-                                when (item) {
-                                    DockItem.Drawer -> onOpenDrawer()
-                                    DockItem.Settings -> onOpenSettings()
-                                    is DockItem.App -> onLaunchApp(item.app)
-                                    is DockItem.Shortcut -> onLaunchShortcut(item.kind)
-                                }
-                            }
-                        },
+                        ),
                 contentAlignment = Alignment.Center,
             ) {
                 UnifiedDockItemIcon(
@@ -340,7 +392,7 @@ private fun UnifiedDockItemIcon(
                 Image(
                     bitmap = bitmap,
                     contentDescription = item.app.label,
-                    modifier = Modifier.size(iconSize + 8.dp).clip(RoundedCornerShape(9.dp)),
+                    modifier = Modifier.size(iconSize + 8.dp).clip(RoundedCornerShape(8.dp)),
                 )
             } else {
                 Text(
@@ -355,214 +407,15 @@ private fun UnifiedDockItemIcon(
     }
 }
 
-/**
- * Circular translucent digital speedometer dial (Sport Gauge layout) built from scratch
- * with brushed metallic outer bezel, 42 radial ticks, sweeping accent arc, glowing needle
- * indicator, bold digital speed readout, and tucked 4-o'clock speed-limit sign.
- */
-@Composable
-internal fun SportGaugeSpeedometer(
-    speed: Int,
-    useMph: Boolean,
-    speedLimit: Int?,
-    overspeedBufferUnits: Int,
-    hazeState: HazeState,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val spec = LocalButcherThemeSpec.current
-    val overLimit = speedLimit != null && speed > (speedLimit + overspeedBufferUnits)
-    val maxScale = if (useMph) 115f else 180f
-    val progress = (speed / maxScale).coerceIn(0f, 1f)
-    val arcColor = if (overLimit) Color(0xFFEF4444) else spec.accent
-    val tickBaseColor =
-        if (spec.isDark) {
-            Color.White.copy(alpha = 0.28f)
-        } else {
-            Color(0xFF0F172A).copy(alpha = 0.26f)
-        }
-    val bezelOuter =
-        if (spec.isDark) {
-            Color.White.copy(alpha = 0.36f)
-        } else {
-            Color(0xFF0F172A).copy(alpha = 0.25f)
-        }
-    val textColor = if (overLimit) Color(0xFFFCA5A5) else MaterialTheme.colorScheme.onSurface
-    val unitColor = MaterialTheme.colorScheme.onSurfaceVariant
-
-    Box(
-        modifier = modifier.size(160.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(154.dp)
-                    .butcherGlass(
-                        shape = CircleShape,
-                        hazeState = hazeState,
-                        blurRadius = 26.dp,
-                        tintAlpha = 0.78f,
-                    ).clickable(onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val outerRadius = size.minDimension / 2f - 2.dp.toPx()
-
-                // Subtle radial vignette depth inside the dial
-                drawCircle(
-                    brush =
-                        Brush.radialGradient(
-                            colors =
-                                if (spec.isDark) {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.06f),
-                                        Color.Transparent,
-                                        Color.Black.copy(alpha = 0.35f),
-                                    )
-                                } else {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.30f),
-                                        Color.Transparent,
-                                    )
-                                },
-                            center = center,
-                            radius = outerRadius,
-                        ),
-                    radius = outerRadius,
-                    center = center,
-                )
-
-                // Brushed outer metallic ring
-                drawCircle(
-                    color = bezelOuter,
-                    radius = outerRadius,
-                    center = center,
-                    style = Stroke(width = 1.6.dp.toPx()),
-                )
-
-                // 42 fine radial tick marks around 240-degree sweep (150 deg to 390 deg)
-                val startAngle = 150f
-                val sweepTotal = 240f
-                val tickCount = 42
-                val tickOuter = outerRadius - 6.dp.toPx()
-                for (i in 0..tickCount) {
-                    val frac = i / tickCount.toFloat()
-                    val deg = startAngle + sweepTotal * frac
-                    val rad = deg * (PI / 180.0)
-                    val isMajor = i % 6 == 0
-                    val tickLen = if (isMajor) 10.dp.toPx() else 5.dp.toPx()
-                    val active = frac <= progress && speed > 0
-                    val startPt =
-                        Offset(
-                            x = center.x + ((tickOuter - tickLen) * cos(rad)).toFloat(),
-                            y = center.y + ((tickOuter - tickLen) * sin(rad)).toFloat(),
-                        )
-                    val endPt =
-                        Offset(
-                            x = center.x + (tickOuter * cos(rad)).toFloat(),
-                            y = center.y + (tickOuter * sin(rad)).toFloat(),
-                        )
-                    drawLine(
-                        color = if (active) arcColor.copy(alpha = 0.92f) else tickBaseColor,
-                        start = startPt,
-                        end = endPt,
-                        strokeWidth = if (isMajor) 1.8.dp.toPx() else 1.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                }
-
-                // Active sweeping progress arc + glowing needle tip
-                val arcInset = 10.dp.toPx()
-                val arcSize = Size(size.width - arcInset * 2f, size.height - arcInset * 2f)
-                val arcTopLeft = Offset(arcInset, arcInset)
-                if (progress > 0.005f) {
-                    drawArc(
-                        color = arcColor.copy(alpha = 0.25f),
-                        startAngle = startAngle,
-                        sweepAngle = sweepTotal * progress,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcSize,
-                        style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round),
-                    )
-                    drawArc(
-                        color = arcColor,
-                        startAngle = startAngle,
-                        sweepAngle = sweepTotal * progress,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcSize,
-                        style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round),
-                    )
-                    // Glowing needle tick at current speed angle
-                    val tipDeg = startAngle + sweepTotal * progress
-                    val tipRad = tipDeg * (PI / 180.0)
-                    val tipInner = outerRadius - 22.dp.toPx()
-                    val tipOuter = outerRadius - 4.dp.toPx()
-                    drawLine(
-                        color = Color.White,
-                        start =
-                            Offset(
-                                x = center.x + (tipInner * cos(tipRad)).toFloat(),
-                                y = center.y + (tipInner * sin(tipRad)).toFloat(),
-                            ),
-                        end =
-                            Offset(
-                                x = center.x + (tipOuter * cos(tipRad)).toFloat(),
-                                y = center.y + (tipOuter * sin(tipRad)).toFloat(),
-                            ),
-                        strokeWidth = 2.2.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = speed.toString(),
-                    style =
-                        TextStyle(
-                            fontSize = 42.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                    color = textColor,
-                )
-                Text(
-                    text = if (useMph) "MPH" else "KM/H",
-                    style =
-                        MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 1.2.sp,
-                        ),
-                    color = unitColor,
-                )
-            }
-        }
-
-        if (speedLimit != null) {
-            SpeedLimitBadge(
-                speedLimit = speedLimit,
-                size = 38.dp,
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 6.dp, bottom = 14.dp),
-            )
-        }
-    }
-}
-
 @Composable
 internal fun SpeedLimitBadge(
     speedLimit: Int,
     modifier: Modifier = Modifier,
     exceeded: Boolean = false,
-    size: Dp = 36.dp,
+    size: Dp = 38.dp,
     minimalist: Boolean = false,
 ) {
+    val fontFamily = LocalButcherFontFamily.current
     if (minimalist) {
         val textColor = MaterialTheme.colorScheme.onSurface
         Box(
@@ -570,7 +423,7 @@ internal fun SpeedLimitBadge(
                 modifier
                     .size(size)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.42f))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.50f))
                     .border(1.6.dp, textColor.copy(alpha = 0.72f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
@@ -578,6 +431,7 @@ internal fun SpeedLimitBadge(
                 text = speedLimit.toString(),
                 style =
                     TextStyle(
+                        fontFamily = fontFamily,
                         fontSize = (size.value * 0.36f).sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFeatureSettings = "tnum",
@@ -601,6 +455,7 @@ internal fun SpeedLimitBadge(
             text = speedLimit.toString(),
             style =
                 TextStyle(
+                    fontFamily = fontFamily,
                     fontSize = (size.value * 0.38f).sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFeatureSettings = "tnum",
@@ -611,10 +466,9 @@ internal fun SpeedLimitBadge(
 }
 
 /**
- * Layout 2: Integrated Console (rebuilt from scratch against concept render) —
- * Zero top bar (~85% open map). Single sleek full-width frosted bottom console bar with
- * hairline-divided zones: Time/Date/Weather | Album Art + Track + Progress + Controls |
- * Bold Speed + Limit | Borderless Draggable Dock.
+ * Layout 2: Integrated Console —
+ * Zero top bar (~85% open map). Single full-width crisp 8dp bottom frosted console bar with
+ * Speed + Limit ALWAYS locked dead-center, Clock/Weather + Music on the left, and Draggable Dock on the right.
  */
 @Composable
 internal fun IntegratedConsoleHud(
@@ -640,12 +494,13 @@ internal fun IntegratedConsoleHud(
     onOpenDrawer: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val fontFamily = LocalButcherFontFamily.current
     val clock = rememberClockDisplayParts(state.nowEpochMs, state.settings.clockFormat)
     val tempLabel =
         state.weather?.let {
             "${celsiusToDisplayTemp(it.temperatureC, state.settings.resolveUseFahrenheit())}°"
         }
-    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (!state.hasLocationPermission) {
@@ -676,99 +531,93 @@ internal fun IntegratedConsoleHud(
             }
         }
 
-        // Single sleek full-width frosted bottom console bar
-        Row(
+        // Single full-width frosted bottom console bar with Speed ALWAYS dead-center
+        Box(
             modifier =
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(66.dp)
+                    .height(74.dp)
                     .butcherGlass(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(8.dp),
                         hazeState = hazeState,
-                        blurRadius = 26.dp,
-                        tintAlpha = 0.80f,
                     ).padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Zone 1: Time | Date | Weather
+            // Left: Time/Date/Weather + Inline Music Strip
             Row(
-                modifier = Modifier.clickable(onClick = onWeatherClick),
+                modifier = Modifier.align(Alignment.CenterStart).fillMaxWidth(0.39f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(
-                    text = if (clock.amPm.isNotEmpty()) "${clock.timeDigits} ${clock.amPm}" else clock.timeDigits,
-                    style =
-                        TextStyle(
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = clock.dateText,
-                    style =
-                        MaterialTheme.typography.labelMedium.copy(
-                            letterSpacing = 0.6.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (tempLabel != null) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .width(1.dp)
-                                .height(16.dp)
-                                .background(dividerColor),
-                    )
+                Row(
+                    modifier = Modifier.clickable(onClick = onWeatherClick),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(
-                        text = tempLabel,
+                        text = if (clock.amPm.isNotEmpty()) "${clock.timeDigits} ${clock.amPm}" else clock.timeDigits,
                         style =
                             TextStyle(
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontFamily = fontFamily,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 fontFeatureSettings = "tnum",
                             ),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    Text(
+                        text = clock.dateText,
+                        style =
+                            MaterialTheme.typography.labelMedium.copy(
+                                letterSpacing = 0.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (tempLabel != null) {
+                        Box(modifier = Modifier.width(1.dp).height(16.dp).background(dividerColor))
+                        Text(
+                            text = tempLabel,
+                            style =
+                                TextStyle(
+                                    fontFamily = fontFamily,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                if (musicVisible) {
+                    Box(modifier = Modifier.width(1.dp).height(34.dp).background(dividerColor))
+                    CompactInlineMusicStrip(
+                        music = state.music,
+                        onPlayPause = onMusicPlayPause,
+                        onNext = onMusicNext,
+                        onPrev = onMusicPrev,
+                        onOpenMediaAccess = onOpenMediaAccess,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
 
-            // Zone 2: Inline Music Strip
-            if (musicVisible) {
-                Box(modifier = Modifier.width(1.dp).height(34.dp).background(dividerColor))
-                CompactInlineMusicStrip(
-                    music = state.music,
-                    onPlayPause = onMusicPlayPause,
-                    onNext = onMusicNext,
-                    onPrev = onMusicPrev,
-                    onOpenMediaAccess = onOpenMediaAccess,
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
-            }
-
-            // Zone 3: Bold Digital Speed + Red-Ring Speed Limit
-            Box(modifier = Modifier.width(1.dp).height(34.dp).background(dividerColor))
+            // Dead-Center: Bold Digital Speed + Speed Limit Badge
             Row(
-                modifier = Modifier.clickable(onClick = onTripClick),
+                modifier = Modifier.align(Alignment.Center).clickable(onClick = onTripClick),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         text = state.displaySpeed.toString(),
                         style =
                             TextStyle(
-                                fontSize = 36.sp,
+                                fontFamily = fontFamily,
+                                fontSize = 40.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFeatureSettings = "tnum",
                             ),
@@ -782,40 +631,45 @@ internal fun IntegratedConsoleHud(
                                 letterSpacing = 0.8.sp,
                             ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 6.dp),
+                        modifier = Modifier.padding(bottom = 7.dp),
                     )
                 }
                 val limit = state.speedLimitDisplay
                 if (limit != null) {
-                    SpeedLimitBadge(speedLimit = limit, size = 36.dp)
+                    SpeedLimitBadge(speedLimit = limit, size = 38.dp)
                 }
             }
 
-            // Zone 4: Integrated Borderless Draggable Dock
-            Box(modifier = Modifier.width(1.dp).height(34.dp).background(dividerColor))
-            UnifiedDraggableDock(
-                dockItems = state.dockItems,
-                monochromeIcons = state.settings.monochromeDockIcons,
-                hazeState = hazeState,
-                onLaunchApp = onLaunchApp,
-                onLaunchShortcut = onLaunchShortcut,
-                onReorderDock = onReorderDock,
-                onOpenDrawer = onOpenDrawer,
-                onOpenSettings = onOpenSettings,
-                slotSize = 42.dp,
-                iconSize = 22.dp,
-                spacing = 6.dp,
-                withGlassContainer = false,
-            )
+            // Right: Integrated Borderless Draggable Dock
+            Row(
+                modifier = Modifier.align(Alignment.CenterEnd),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(modifier = Modifier.width(1.dp).height(34.dp).background(dividerColor))
+                UnifiedDraggableDock(
+                    dockItems = state.dockItems,
+                    monochromeIcons = state.settings.monochromeDockIcons,
+                    hazeState = hazeState,
+                    onLaunchApp = onLaunchApp,
+                    onLaunchShortcut = onLaunchShortcut,
+                    onReorderDock = onReorderDock,
+                    onOpenDrawer = onOpenDrawer,
+                    onOpenSettings = onOpenSettings,
+                    slotSize = 44.dp,
+                    iconSize = 24.dp,
+                    spacing = 8.dp,
+                    withGlassContainer = false,
+                )
+            }
         }
     }
 }
 
 /**
- * Layout 4: Split-Deck Sidebar (rebuilt from scratch against concept render) —
- * Continuous full-height left frosted column (~276dp wide) divided by crisp hairlines into
- * 4 balanced zones (Centered Clock/Weather | Large Speed + Limit | Full Music Block | Bottom Dock),
- * leaving ~73% of the 21:9 display as pure open map.
+ * Layout 3: Split-Deck Sidebar —
+ * Continuous full-height left frosted column (296dp wide, crisp 10dp corners) divided by
+ * hairlines into 4 balanced zones (Centered Clock/Weather | Bold Speed + Limit | Music Block | Bottom Dock).
  */
 @Composable
 internal fun SplitDeckSidebarHud(
@@ -841,12 +695,13 @@ internal fun SplitDeckSidebarHud(
     onOpenDrawer: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val fontFamily = LocalButcherFontFamily.current
     val clock = rememberClockDisplayParts(state.nowEpochMs, state.settings.clockFormat)
     val tempLabel =
         state.weather?.let {
             "${celsiusToDisplayTemp(it.temperatureC, state.settings.resolveUseFahrenheit())}°"
         }
-    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -854,16 +709,14 @@ internal fun SplitDeckSidebarHud(
                 Modifier
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()
-                    .width(276.dp)
+                    .width(296.dp)
                     .butcherGlass(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(10.dp),
                         hazeState = hazeState,
-                        blurRadius = 26.dp,
-                        tintAlpha = 0.80f,
                     ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Section 1: Centered Large Light Clock + Date & Weather
+            // Section 1: Centered Clock + Date & Weather
             Column(
                 modifier =
                     Modifier
@@ -876,7 +729,8 @@ internal fun SplitDeckSidebarHud(
                     text = if (clock.amPm.isNotEmpty()) "${clock.timeDigits} ${clock.amPm}" else clock.timeDigits,
                     style =
                         TextStyle(
-                            fontSize = 32.sp,
+                            fontFamily = fontFamily,
+                            fontSize = 38.sp,
                             fontWeight = FontWeight.Light,
                             fontFeatureSettings = "tnum",
                         ),
@@ -887,7 +741,7 @@ internal fun SplitDeckSidebarHud(
                 Text(
                     text = metaText,
                     style =
-                        MaterialTheme.typography.labelMedium.copy(
+                        MaterialTheme.typography.labelLarge.copy(
                             letterSpacing = 0.8.sp,
                             fontWeight = FontWeight.Medium,
                         ),
@@ -897,7 +751,7 @@ internal fun SplitDeckSidebarHud(
 
             Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
 
-            // Section 2: Centered Large Speedometer + Upper-Right Speed Limit Sign
+            // Section 2: Centered Bold Speedometer + Upper-Right Limit Sign
             Box(
                 modifier =
                     Modifier
@@ -912,8 +766,9 @@ internal fun SplitDeckSidebarHud(
                         text = state.displaySpeed.toString(),
                         style =
                             TextStyle(
-                                fontSize = 54.sp,
-                                fontWeight = FontWeight.Light,
+                                fontFamily = fontFamily,
+                                fontSize = 62.sp,
+                                fontWeight = FontWeight.Medium,
                                 fontFeatureSettings = "tnum",
                             ),
                         color = MaterialTheme.colorScheme.onSurface,
@@ -923,7 +778,7 @@ internal fun SplitDeckSidebarHud(
                         style =
                             MaterialTheme.typography.labelMedium.copy(
                                 letterSpacing = 1.4.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                             ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -932,7 +787,7 @@ internal fun SplitDeckSidebarHud(
                 if (limit != null) {
                     SpeedLimitBadge(
                         speedLimit = limit,
-                        size = 38.dp,
+                        size = 42.dp,
                         modifier =
                             Modifier
                                 .align(Alignment.TopEnd)
@@ -967,11 +822,11 @@ internal fun SplitDeckSidebarHud(
                 onOpenDrawer = onOpenDrawer,
                 onOpenSettings = onOpenSettings,
                 fillWidth = true,
-                slotSize = 42.dp,
-                iconSize = 22.dp,
+                slotSize = 46.dp,
+                iconSize = 24.dp,
                 spacing = 4.dp,
                 withGlassContainer = false,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
             )
         }
 
@@ -1006,11 +861,10 @@ internal fun SplitDeckSidebarHud(
 }
 
 /**
- * Layout 5: Horizon Minimal (rebuilt from scratch against concept render) —
- * Zero boxy gradient strips! 100% untouched full-bleed map with borderless floating Light
- * typography (protected by subtle text shadows for crisp contrast on dark and light maps),
- * minimalist speed-limit ring stacked above speed, borderless bottom-left media controls
- * with glowing thumb scrubber, and one ultra-slim translucent bottom dock strip.
+ * Layout 4: Horizon Minimal —
+ * Zero boxy gradient strips; pure borderless Light typography with crisp readability shadow
+ * over untouched map, minimalist speed-limit ring above speed, borderless bottom-left music,
+ * and one slim 8dp frosted dock bar.
  */
 @Composable
 internal fun HorizonMinimalHud(
@@ -1037,6 +891,7 @@ internal fun HorizonMinimalHud(
     onOpenSettings: () -> Unit,
 ) {
     val spec = LocalButcherThemeSpec.current
+    val fontFamily = LocalButcherFontFamily.current
     val clock = rememberClockDisplayParts(state.nowEpochMs, state.settings.clockFormat)
     val tempLabel =
         state.weather?.let {
@@ -1047,9 +902,9 @@ internal fun HorizonMinimalHud(
             Shadow(
                 color =
                     if (spec.isDark) {
-                        Color.Black.copy(alpha = 0.85f)
+                        Color.Black.copy(alpha = 0.88f)
                     } else {
-                        Color.White.copy(alpha = 0.90f)
+                        Color.White.copy(alpha = 0.92f)
                     },
                 offset = Offset(0f, 1.5f),
                 blurRadius = 10f,
@@ -1063,13 +918,14 @@ internal fun HorizonMinimalHud(
                 Modifier
                     .align(Alignment.TopStart)
                     .clickable(onClick = onWeatherClick)
-                    .padding(start = 6.dp, top = 4.dp),
+                    .padding(start = 8.dp, top = 6.dp),
         ) {
             Text(
                 text = if (clock.amPm.isNotEmpty()) "${clock.timeDigits} ${clock.amPm}" else clock.timeDigits,
                 style =
                     TextStyle(
-                        fontSize = 40.sp,
+                        fontFamily = fontFamily,
+                        fontSize = 48.sp,
                         fontWeight = FontWeight.Light,
                         fontFeatureSettings = "tnum",
                         shadow = textShadow,
@@ -1085,7 +941,7 @@ internal fun HorizonMinimalHud(
                         fontWeight = FontWeight.Medium,
                         shadow = textShadow,
                     ),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f),
             )
         }
 
@@ -1131,11 +987,11 @@ internal fun HorizonMinimalHud(
                 onNext = onMusicNext,
                 onPrev = onMusicPrev,
                 onOpenMediaAccess = onOpenMediaAccess,
-                modifier = Modifier.width(240.dp).padding(start = 6.dp, bottom = 6.dp),
+                modifier = Modifier.width(260.dp).padding(start = 8.dp, bottom = 8.dp),
             )
         }
 
-        // Bottom-center: minimalist speed-limit ring ABOVE Light speed ABOVE slim dock strip
+        // Bottom-center: minimalist speed-limit ring ABOVE Light speed ABOVE slim 8dp dock strip
         Column(
             modifier = Modifier.align(Alignment.BottomCenter),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1149,7 +1005,7 @@ internal fun HorizonMinimalHud(
                 if (limit != null) {
                     SpeedLimitBadge(
                         speedLimit = limit,
-                        size = 36.dp,
+                        size = 40.dp,
                         minimalist = true,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -1158,7 +1014,8 @@ internal fun HorizonMinimalHud(
                     text = state.displaySpeed.toString(),
                     style =
                         TextStyle(
-                            fontSize = 48.sp,
+                            fontFamily = fontFamily,
+                            fontSize = 58.sp,
                             fontWeight = FontWeight.Light,
                             fontFeatureSettings = "tnum",
                             shadow = textShadow,
@@ -1173,7 +1030,7 @@ internal fun HorizonMinimalHud(
                             fontWeight = FontWeight.Medium,
                             shadow = textShadow,
                         ),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.76f),
                 )
             }
             UnifiedDraggableDock(
@@ -1185,20 +1042,20 @@ internal fun HorizonMinimalHud(
                 onReorderDock = onReorderDock,
                 onOpenDrawer = onOpenDrawer,
                 onOpenSettings = onOpenSettings,
-                slotSize = 44.dp,
-                iconSize = 22.dp,
+                slotSize = 46.dp,
+                iconSize = 24.dp,
                 spacing = 12.dp,
-                containerShape = RoundedCornerShape(16.dp),
+                containerShape = RoundedCornerShape(8.dp),
             )
         }
     }
 }
 
 /**
- * Layout 6: Vertical Driver Rail (rebuilt from scratch against concept render) —
- * Far-left full-height frosted driver rail (74dp wide) with compact time/temp at top and
- * evenly spaced vertical draggable dock icons filling the ENTIRE rail height (zero empty gap),
- * paired with a bespoke frosted bottom-left speed card and bespoke frosted bottom-right music card.
+ * Layout 5: Vertical Driver Rail —
+ * Far-left full-height 92dp crisp 10dp-corner frosted driver rail with 20sp clock + temp at top
+ * and evenly spaced 30dp vertical draggable dock icons filling the full height, paired with
+ * bespoke 10dp frosted bottom-left speed card (84dp tall) and bottom-right music card (340dp × 84dp).
  */
 @Composable
 internal fun VerticalDriverRailHud(
@@ -1224,12 +1081,13 @@ internal fun VerticalDriverRailHud(
     onOpenDrawer: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val fontFamily = LocalButcherFontFamily.current
     val clock = rememberClockDisplayParts(state.nowEpochMs, state.settings.clockFormat)
     val tempLabel =
         state.weather?.let {
             "${celsiusToDisplayTemp(it.temperatureC, state.settings.resolveUseFahrenheit())}°"
         }
-    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Far-left full-height vertical driver rail
@@ -1238,13 +1096,11 @@ internal fun VerticalDriverRailHud(
                 Modifier
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()
-                    .width(74.dp)
+                    .width(92.dp)
                     .butcherGlass(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(10.dp),
                         hazeState = hazeState,
-                        blurRadius = 26.dp,
-                        tintAlpha = 0.80f,
-                    ).padding(vertical = 14.dp),
+                    ).padding(vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
@@ -1255,18 +1111,19 @@ internal fun VerticalDriverRailHud(
                     text = clock.timeDigits,
                     style =
                         TextStyle(
-                            fontSize = 16.sp,
+                            fontFamily = fontFamily,
+                            fontSize = 20.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum",
                         ),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 if (tempLabel != null) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = tempLabel,
                         style =
-                            MaterialTheme.typography.labelSmall.copy(
+                            MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Medium,
                             ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1274,10 +1131,9 @@ internal fun VerticalDriverRailHud(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            Box(modifier = Modifier.width(34.dp).height(1.dp).background(dividerColor))
+            Spacer(modifier = Modifier.height(12.dp))
+            Box(modifier = Modifier.width(44.dp).height(1.dp).background(dividerColor))
 
-            // Evenly spaced vertical draggable dock filling the entire remaining rail height
             UnifiedDraggableDock(
                 dockItems = state.dockItems,
                 monochromeIcons = state.settings.monochromeDockIcons,
@@ -1289,8 +1145,8 @@ internal fun VerticalDriverRailHud(
                 onOpenSettings = onOpenSettings,
                 vertical = true,
                 fillHeight = true,
-                slotSize = 50.dp,
-                iconSize = 26.dp,
+                slotSize = 56.dp,
+                iconSize = 30.dp,
                 spacing = 8.dp,
                 withGlassContainer = false,
                 modifier = Modifier.weight(1f),
@@ -1302,27 +1158,26 @@ internal fun VerticalDriverRailHud(
             modifier =
                 Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 90.dp)
-                    .height(74.dp)
+                    .padding(start = 108.dp)
+                    .height(84.dp)
                     .butcherGlass(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(10.dp),
                         hazeState = hazeState,
-                        blurRadius = 26.dp,
-                        tintAlpha = 0.80f,
                     ).clickable(onClick = onTripClick)
-                    .padding(horizontal = 22.dp),
+                    .padding(horizontal = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 Text(
                     text = state.displaySpeed.toString(),
                     style =
                         TextStyle(
-                            fontSize = 40.sp,
+                            fontFamily = fontFamily,
+                            fontSize = 48.sp,
                             fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum",
                         ),
@@ -1331,17 +1186,17 @@ internal fun VerticalDriverRailHud(
                 Text(
                     text = if (state.useMph) "MPH" else "KM/H",
                     style =
-                        MaterialTheme.typography.labelSmall.copy(
+                        MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.9.sp,
                         ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 7.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
             val limit = state.speedLimitDisplay
             if (limit != null) {
-                SpeedLimitBadge(speedLimit = limit, size = 40.dp, minimalist = true)
+                SpeedLimitBadge(speedLimit = limit, size = 44.dp, minimalist = true)
             }
         }
 
@@ -1437,7 +1292,7 @@ private fun CompactInlineMusicStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        AlbumArtBox(music = music, size = 40.dp, cornerRadius = 9.dp)
+        AlbumArtBox(music = music, size = 42.dp, cornerRadius = 7.dp)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = music.title.ifBlank { stringResource(R.string.music_idle) },
@@ -1542,7 +1397,7 @@ private fun SidebarMusicBlock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            AlbumArtBox(music = music, size = 44.dp, cornerRadius = 10.dp)
+            AlbumArtBox(music = music, size = 46.dp, cornerRadius = 8.dp)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = music.title.ifBlank { stringResource(R.string.music_idle) },
@@ -1551,13 +1406,15 @@ private fun SidebarMusicBlock(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = music.artist.ifBlank { "" }.uppercase(),
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (music.artist.isNotBlank()) {
+                    Text(
+                        text = music.artist.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         Box(
@@ -1620,6 +1477,7 @@ private fun HorizonBorderlessMusicBlock(
     modifier: Modifier = Modifier,
 ) {
     val spec = LocalButcherThemeSpec.current
+    val fontFamily = LocalButcherFontFamily.current
     if (!music.hasListenerPermission) {
         Row(
             modifier = modifier.clickable(onClick = onOpenMediaAccess),
@@ -1648,7 +1506,8 @@ private fun HorizonBorderlessMusicBlock(
             text = music.title.ifBlank { stringResource(R.string.music_idle) },
             style =
                 TextStyle(
-                    fontSize = 19.sp,
+                    fontFamily = fontFamily,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Medium,
                     shadow = textShadow,
                 ),
@@ -1663,7 +1522,7 @@ private fun HorizonBorderlessMusicBlock(
                     MaterialTheme.typography.bodySmall.copy(
                         shadow = textShadow,
                     ),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1671,30 +1530,30 @@ private fun HorizonBorderlessMusicBlock(
         Spacer(modifier = Modifier.height(4.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Icon(
                 imageVector = Lucide.SkipBack,
                 contentDescription = "Previous",
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp).clickable(onClick = onPrev),
+                modifier = Modifier.size(19.dp).clickable(onClick = onPrev),
             )
             Icon(
                 imageVector = if (music.isPlaying) Lucide.Pause else Lucide.Play,
                 contentDescription = "Play or pause",
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(22.dp).clickable(onClick = onPlayPause),
+                modifier = Modifier.size(23.dp).clickable(onClick = onPlayPause),
             )
             Icon(
                 imageVector = Lucide.SkipForward,
                 contentDescription = "Next",
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp).clickable(onClick = onNext),
+                modifier = Modifier.size(19.dp).clickable(onClick = onNext),
             )
         }
         Spacer(modifier = Modifier.height(8.dp))
         Box(
-            modifier = Modifier.fillMaxWidth().height(8.dp),
+            modifier = Modifier.fillMaxWidth().height(6.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             Box(
@@ -1728,18 +1587,17 @@ private fun VerticalRailMusicCard(
     modifier: Modifier = Modifier,
 ) {
     val spec = LocalButcherThemeSpec.current
+    val fontFamily = LocalButcherFontFamily.current
     if (!music.hasListenerPermission) {
         Row(
             modifier =
                 modifier
-                    .height(74.dp)
+                    .height(84.dp)
                     .butcherGlass(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(10.dp),
                         hazeState = hazeState,
-                        blurRadius = 26.dp,
-                        tintAlpha = 0.80f,
                     ).clickable(onClick = onOpenMediaAccess)
-                    .padding(horizontal = 18.dp),
+                    .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -1763,18 +1621,16 @@ private fun VerticalRailMusicCard(
     Row(
         modifier =
             modifier
-                .widthIn(min = 310.dp, max = 350.dp)
-                .height(74.dp)
+                .widthIn(min = 320.dp, max = 360.dp)
+                .height(84.dp)
                 .butcherGlass(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(10.dp),
                     hazeState = hazeState,
-                    blurRadius = 26.dp,
-                    tintAlpha = 0.80f,
-                ).padding(horizontal = 14.dp, vertical = 10.dp),
+                ).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        AlbumArtBox(music = music, size = 50.dp, cornerRadius = 11.dp)
+        AlbumArtBox(music = music, size = 56.dp, cornerRadius = 8.dp)
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.SpaceBetween,
@@ -1806,28 +1662,28 @@ private fun VerticalRailMusicCard(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onPrev, modifier = Modifier.size(30.dp)) {
+                    IconButton(onClick = onPrev, modifier = Modifier.size(32.dp)) {
                         Icon(
                             Lucide.SkipBack,
                             contentDescription = "Previous",
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(17.dp),
                         )
                     }
-                    IconButton(onClick = onPlayPause, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = onPlayPause, modifier = Modifier.size(36.dp)) {
                         Icon(
                             if (music.isPlaying) Lucide.Pause else Lucide.Play,
                             contentDescription = "Play or pause",
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-                    IconButton(onClick = onNext, modifier = Modifier.size(30.dp)) {
+                    IconButton(onClick = onNext, modifier = Modifier.size(32.dp)) {
                         Icon(
                             Lucide.SkipForward,
                             contentDescription = "Next",
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(17.dp),
                         )
                     }
                 }
@@ -1859,6 +1715,7 @@ private fun VerticalRailMusicCard(
                         text = "${formatSongTime(music.positionMs)} / ${formatSongTime(music.durationMs)}",
                         style =
                             TextStyle(
+                                fontFamily = fontFamily,
                                 fontSize = 10.sp,
                                 fontFeatureSettings = "tnum",
                             ),

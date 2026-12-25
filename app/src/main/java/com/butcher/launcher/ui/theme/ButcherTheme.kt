@@ -2,13 +2,19 @@ package com.butcher.launcher.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import com.butcher.launcher.R
 import com.butcher.launcher.core.common.isNightAtLocation
+import com.butcher.launcher.core.settings.HudFontStyle
 import com.butcher.launcher.core.settings.ThemePreset
 
 internal data class MapPalette(
@@ -40,11 +46,12 @@ internal data class ButcherThemeSpec(
 
 internal val LocalButcherDarkTheme = staticCompositionLocalOf { true }
 internal val LocalButcherThemeSpec = staticCompositionLocalOf { themeSpecFor(ThemePreset.OBSIDIAN_STEEL) }
+internal val LocalButcherFontFamily = staticCompositionLocalOf<FontFamily> { fontFamilyFor(HudFontStyle.INTER) }
 
-internal val GraphiteGlassDark = Color(0xFF1A1D23)
+internal val GraphiteGlassDark = Color(0xFF232832)
 internal val GraphiteGlassLight = Color(0xFFF8FAFC)
-internal val GraphiteHairlineDark = Color(0x30FFFFFF)
-internal val GraphiteHairlineLight = Color(0x1F0F172A)
+internal val GraphiteHairlineDark = Color(0x38FFFFFF)
+internal val GraphiteHairlineLight = Color(0x280F172A)
 
 private val ObsidianSteelSpec =
     ButcherThemeSpec(
@@ -77,8 +84,8 @@ private val ObsidianSteelSpec =
             MapPalette(
                 useLightBase = false,
                 bgHex = "#12151A",
-                markerHex = "#E2E8F0",
-                buildingHex = "#222731",
+                markerHex = "#38BDF8",
+                buildingHex = "#2B3240",
             ),
     )
 
@@ -113,7 +120,7 @@ private val ArcticSilverSpec =
             MapPalette(
                 useLightBase = true,
                 bgHex = "#F1F5F9",
-                markerHex = "#1E293B",
+                markerHex = "#2563EB",
                 buildingHex = "#CBD5E1",
             ),
     )
@@ -122,7 +129,7 @@ private val CockpitAmberSpec =
     ButcherThemeSpec(
         preset = ThemePreset.COCKPIT_AMBER,
         isDark = true,
-        glassSurface = Color(0xFF171412),
+        glassSurface = Color(0xFF231D19),
         glassHairline = Color(0x45FF8A2B),
         accent = Color(0xFFFF8A2B),
         swatchMapBg = Color(0xFF101113),
@@ -148,9 +155,9 @@ private val CockpitAmberSpec =
         mapPalette =
             MapPalette(
                 useLightBase = false,
-                bgHex = "#101113",
-                markerHex = "#FF8A2B",
-                buildingHex = "#222429",
+                bgHex = "#101215",
+                markerHex = "#FFF7ED",
+                buildingHex = "#292E38",
                 accentBg = "#101215",
                 accentWater = "#0A0C0F",
                 accentLand = "#15181C",
@@ -166,7 +173,7 @@ private val MidnightCobaltSpec =
     ButcherThemeSpec(
         preset = ThemePreset.MIDNIGHT_COBALT,
         isDark = true,
-        glassSurface = Color(0xFF0D1524),
+        glassSurface = Color(0xFF182234),
         glassHairline = Color(0x4260A5FA),
         accent = Color(0xFF60A5FA),
         swatchMapBg = Color(0xFF0A111D),
@@ -193,8 +200,8 @@ private val MidnightCobaltSpec =
             MapPalette(
                 useLightBase = false,
                 bgHex = "#0A0F18",
-                markerHex = "#60A5FA",
-                buildingHex = "#141E2E",
+                markerHex = "#F8FAFC",
+                buildingHex = "#1E2B40",
                 accentBg = "#0A0F18",
                 accentWater = "#060A12",
                 accentLand = "#0F1622",
@@ -210,7 +217,7 @@ private val EmeraldCarbonSpec =
     ButcherThemeSpec(
         preset = ThemePreset.EMERALD_CARBON,
         isDark = true,
-        glassSurface = Color(0xFF131917),
+        glassSurface = Color(0xFF1E2623),
         glassHairline = Color(0x3D34D399),
         accent = Color(0xFF34D399),
         swatchMapBg = Color(0xFF101412),
@@ -236,9 +243,9 @@ private val EmeraldCarbonSpec =
         mapPalette =
             MapPalette(
                 useLightBase = false,
-                bgHex = "#101412",
-                markerHex = "#34D399",
-                buildingHex = "#1D2622",
+                bgHex = "#101312",
+                markerHex = "#F0FDF4",
+                buildingHex = "#25302B",
                 accentBg = "#101312",
                 accentWater = "#090C0B",
                 accentLand = "#151F1A",
@@ -281,7 +288,7 @@ private val DesertSandSpec =
             MapPalette(
                 useLightBase = true,
                 bgHex = "#F2EAE0",
-                markerHex = "#3B2E26",
+                markerHex = "#1C1917",
                 buildingHex = "#DFD3C3",
                 accentBg = "#F2EAE0",
                 accentWater = "#B8C7D1",
@@ -298,7 +305,7 @@ private val CrimsonTrackSpec =
     ButcherThemeSpec(
         preset = ThemePreset.CRIMSON_TRACK,
         isDark = true,
-        glassSurface = Color(0xFF121214),
+        glassSurface = Color(0xFF201D20),
         glassHairline = Color(0x4AEF4444),
         accent = Color(0xFFEF4444),
         swatchMapBg = Color(0xFF0B0B0D),
@@ -325,8 +332,8 @@ private val CrimsonTrackSpec =
             MapPalette(
                 useLightBase = false,
                 bgHex = "#0C0C0E",
-                markerHex = "#EF4444",
-                buildingHex = "#1A1A1F",
+                markerHex = "#FAFAFA",
+                buildingHex = "#26262E",
                 accentBg = "#0C0C0E",
                 accentWater = "#08080A",
                 accentLand = "#131316",
@@ -349,9 +356,86 @@ internal fun themeSpecFor(preset: ThemePreset): ButcherThemeSpec =
         ThemePreset.CRIMSON_TRACK -> CrimsonTrackSpec
     }
 
+private val InterFontFamily =
+    FontFamily(
+        Font(R.font.inter_light, FontWeight.Light),
+        Font(R.font.inter_regular, FontWeight.Normal),
+        Font(R.font.inter_medium, FontWeight.Medium),
+        Font(R.font.inter_semibold, FontWeight.SemiBold),
+        Font(R.font.inter_bold, FontWeight.Bold),
+    )
+
+private val SpaceGroteskFontFamily =
+    FontFamily(
+        Font(R.font.space_grotesk_regular, FontWeight.Light),
+        Font(R.font.space_grotesk_regular, FontWeight.Normal),
+        Font(R.font.space_grotesk_regular, FontWeight.Medium),
+        Font(R.font.space_grotesk_bold, FontWeight.SemiBold),
+        Font(R.font.space_grotesk_bold, FontWeight.Bold),
+    )
+
+private val PlusJakartaFontFamily =
+    FontFamily(
+        Font(R.font.plus_jakarta_sans_regular, FontWeight.Light),
+        Font(R.font.plus_jakarta_sans_regular, FontWeight.Normal),
+        Font(R.font.plus_jakarta_sans_regular, FontWeight.Medium),
+        Font(R.font.plus_jakarta_sans_bold, FontWeight.SemiBold),
+        Font(R.font.plus_jakarta_sans_bold, FontWeight.Bold),
+    )
+
+private val OswaldFontFamily =
+    FontFamily(
+        Font(R.font.oswald_regular, FontWeight.Light),
+        Font(R.font.oswald_regular, FontWeight.Normal),
+        Font(R.font.oswald_regular, FontWeight.Medium),
+        Font(R.font.oswald_bold, FontWeight.SemiBold),
+        Font(R.font.oswald_bold, FontWeight.Bold),
+    )
+
+private val RobotoMonoFontFamily =
+    FontFamily(
+        Font(R.font.roboto_mono_regular, FontWeight.Light),
+        Font(R.font.roboto_mono_regular, FontWeight.Normal),
+        Font(R.font.roboto_mono_regular, FontWeight.Medium),
+        Font(R.font.roboto_mono_bold, FontWeight.SemiBold),
+        Font(R.font.roboto_mono_bold, FontWeight.Bold),
+    )
+
+internal fun fontFamilyFor(style: HudFontStyle): FontFamily =
+    when (style) {
+        HudFontStyle.INTER -> InterFontFamily
+        HudFontStyle.SPACE_GROTESK -> SpaceGroteskFontFamily
+        HudFontStyle.PLUS_JAKARTA_SANS -> PlusJakartaFontFamily
+        HudFontStyle.OSWALD -> OswaldFontFamily
+        HudFontStyle.ROBOTO_MONO -> RobotoMonoFontFamily
+        HudFontStyle.SYSTEM_DEFAULT -> FontFamily.SansSerif
+    }
+
+private fun typographyFor(family: FontFamily): Typography {
+    val base = Typography()
+    return base.copy(
+        displayLarge = base.displayLarge.copy(fontFamily = family),
+        displayMedium = base.displayMedium.copy(fontFamily = family),
+        displaySmall = base.displaySmall.copy(fontFamily = family),
+        headlineLarge = base.headlineLarge.copy(fontFamily = family),
+        headlineMedium = base.headlineMedium.copy(fontFamily = family),
+        headlineSmall = base.headlineSmall.copy(fontFamily = family),
+        titleLarge = base.titleLarge.copy(fontFamily = family),
+        titleMedium = base.titleMedium.copy(fontFamily = family),
+        titleSmall = base.titleSmall.copy(fontFamily = family),
+        bodyLarge = base.bodyLarge.copy(fontFamily = family),
+        bodyMedium = base.bodyMedium.copy(fontFamily = family),
+        bodySmall = base.bodySmall.copy(fontFamily = family),
+        labelLarge = base.labelLarge.copy(fontFamily = family),
+        labelMedium = base.labelMedium.copy(fontFamily = family),
+        labelSmall = base.labelSmall.copy(fontFamily = family),
+    )
+}
+
 @Composable
 internal fun ButcherTheme(
     themePreset: ThemePreset,
+    hudFont: HudFontStyle = HudFontStyle.INTER,
     dayThemePreset: ThemePreset = ThemePreset.ARCTIC_SILVER,
     nightThemePreset: ThemePreset = ThemePreset.OBSIDIAN_STEEL,
     autoDayNight: Boolean = false,
@@ -368,12 +452,15 @@ internal fun ButcherTheme(
             themePreset
         }
     val spec = themeSpecFor(activePreset)
+    val fontFamily = fontFamilyFor(hudFont)
     CompositionLocalProvider(
         LocalButcherDarkTheme provides spec.isDark,
         LocalButcherThemeSpec provides spec,
+        LocalButcherFontFamily provides fontFamily,
     ) {
         MaterialTheme(
             colorScheme = spec.colorScheme,
+            typography = typographyFor(fontFamily),
             content = content,
         )
     }

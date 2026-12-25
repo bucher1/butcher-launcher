@@ -14,10 +14,13 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,10 +31,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.toColorInt
 import androidx.lifecycle.Lifecycle
@@ -199,6 +206,17 @@ internal fun ButcherMapView(
         if (!pageLoaded || recenterNonce == lastHandledRecenterNonce) return@LaunchedEffect
         lastHandledRecenterNonce = recenterNonce
         view.evaluateJavascript("window.setFollow && window.setFollow(true)", null)
+        val fix = currentLocation
+        if (fix != null) {
+            val bearing = if (fix.hasBearing()) fix.bearing else 0f
+            val cam = currentCamera
+            val script =
+                "window.updateCamera && window.updateCamera(" +
+                    "${fix.latitude}, ${fix.longitude}, $bearing, ${cam.zoom}, ${cam.tiltDeg}, " +
+                    "$MARKER_POS_PERCENT, $currentBottomSafe, 0, " +
+                    "$currentLeftSafe, '$currentMarkerColor')"
+            view.evaluateJavascript(script, null)
+        }
     }
 
     LaunchedEffect(
@@ -296,6 +314,23 @@ internal fun ButcherMapView(
                 },
             )
         }
+        Box(
+            modifier =
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(72.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors =
+                                listOf(
+                                    Color(bgColorInt).copy(alpha = 0.78f),
+                                    Color(bgColorInt).copy(alpha = 0.28f),
+                                    Color.Transparent,
+                                ),
+                        ),
+                    ),
+        )
     }
 }
 

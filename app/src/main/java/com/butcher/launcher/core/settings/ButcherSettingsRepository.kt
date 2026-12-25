@@ -48,6 +48,7 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_DAY_THEME_PRESET] = next.dayThemePreset.name
             prefs[KEY_NIGHT_THEME_PRESET] = next.nightThemePreset.name
             prefs[KEY_HUD_LAYOUT] = next.hudLayout.name
+            prefs[KEY_HUD_FONT] = next.hudFont.name
             prefs[KEY_AUTO_DAY_NIGHT] = next.autoDayNightTheme
             prefs[KEY_SPEED_UNIT] = next.speedUnit.name
             prefs[KEY_TEMP_UNIT] = next.tempUnit.name
@@ -126,6 +127,7 @@ internal class ButcherSettingsRepository private constructor(
             dayThemePreset = enumOrDefault(prefs[KEY_DAY_THEME_PRESET], defaults.dayThemePreset),
             nightThemePreset = enumOrDefault(prefs[KEY_NIGHT_THEME_PRESET], defaults.nightThemePreset),
             hudLayout = enumOrDefault(prefs[KEY_HUD_LAYOUT], defaults.hudLayout),
+            hudFont = enumOrDefault(prefs[KEY_HUD_FONT], defaults.hudFont),
             autoDayNightTheme = prefs[KEY_AUTO_DAY_NIGHT] ?: defaults.autoDayNightTheme,
             speedUnit = enumOrDefault(prefs[KEY_SPEED_UNIT], defaults.speedUnit),
             tempUnit = enumOrDefault(prefs[KEY_TEMP_UNIT], defaults.tempUnit),
@@ -194,6 +196,7 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_DAY_THEME_PRESET = stringPreferencesKey("day_theme_preset")
         private val KEY_NIGHT_THEME_PRESET = stringPreferencesKey("night_theme_preset")
         private val KEY_HUD_LAYOUT = stringPreferencesKey("hud_layout")
+        private val KEY_HUD_FONT = stringPreferencesKey("hud_font")
         private val KEY_AUTO_DAY_NIGHT = booleanPreferencesKey("auto_day_night_theme")
         private val KEY_SPEED_UNIT = stringPreferencesKey("speed_unit")
         private val KEY_TEMP_UNIT = stringPreferencesKey("temp_unit")

@@ -14,6 +14,7 @@ import com.butcher.launcher.core.map.readSegmentsFromDisk
 import com.butcher.launcher.core.map.tilesInBounds
 import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ButcherSettings
+import com.butcher.launcher.core.settings.HudFontStyle
 import com.butcher.launcher.core.settings.HudLayoutStyle
 import com.butcher.launcher.core.settings.SpeedUnitPreference
 import com.butcher.launcher.core.settings.TempUnitPreference
@@ -51,6 +52,9 @@ class ButcherCoreTests {
         assertEquals(ThemePreset.ARCTIC_SILVER, defaults.dayThemePreset)
         assertEquals(ThemePreset.OBSIDIAN_STEEL, defaults.nightThemePreset)
         assertEquals(HudLayoutStyle.FLOATING_GLASS, defaults.hudLayout)
+        assertEquals(5, HudLayoutStyle.entries.size)
+        assertEquals(HudFontStyle.INTER, defaults.hudFont)
+        assertEquals(0, defaults.musicAutoHideSeconds)
         assertEquals(0, defaults.overspeedBufferUnits)
         assertFalse(defaults.allowMeteredDownloads)
         assertFalse(defaults.onboardingCompleted)

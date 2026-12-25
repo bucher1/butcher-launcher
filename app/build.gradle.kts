@@ -51,7 +51,8 @@ spotless {
                 listOf("io.nlopez.compose.rules:ktlint:$composeRulesVersion"),
             ).editorConfigOverride(
                 mapOf(
-                    "compose_allowed_composition_locals" to "LocalButcherDarkTheme,LocalButcherThemeSpec",
+                    "compose_allowed_composition_locals" to
+                        "LocalButcherDarkTheme,LocalButcherThemeSpec,LocalButcherFontFamily",
                 ),
             )
     }
@@ -73,7 +74,7 @@ android {
             versionCodeEnv?.let {
                 it.toIntOrNull() ?: error("VERSION_CODE is set but not a valid integer: \"$it\"")
             } ?: 1
-        versionName = System.getenv("VERSION_NAME") ?: "0.2.10"
+        versionName = System.getenv("VERSION_NAME") ?: "0.2.11"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

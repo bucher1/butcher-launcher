@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -90,6 +91,7 @@ import com.butcher.launcher.ui.drawer.AppDrawerSheet
 import com.butcher.launcher.ui.map.ButcherMapView
 import com.butcher.launcher.ui.map.MapCameraParams
 import com.butcher.launcher.ui.settings.SettingsSheet
+import com.butcher.launcher.ui.theme.LocalButcherFontFamily
 import com.butcher.launcher.ui.theme.LocalButcherThemeSpec
 import com.butcher.launcher.ui.theme.butcherGlass
 import com.composables.icons.lucide.Bell
@@ -194,6 +196,7 @@ internal fun DashboardScreen(
         )
 
     val onRecenter: () -> Unit = {
+        onUpdateSettings { it.copy(mapZoom = ButcherSettings().mapZoom) }
         recenterNonce++
         isFollowing = true
     }
@@ -215,9 +218,8 @@ internal fun DashboardScreen(
     Box(modifier = modifier.fillMaxSize()) {
         val (mapBottomSafe, mapLeftSafe) =
             when (state.settings.hudLayout) {
-                HudLayoutStyle.FLOATING_GLASS -> 0.16f to 0f
+                HudLayoutStyle.FLOATING_GLASS -> 0.24f to 0f
                 HudLayoutStyle.INTEGRATED_CONSOLE -> 0.14f to 0f
-                HudLayoutStyle.SPORT_GAUGE -> 0.44f to 0f
                 HudLayoutStyle.SPLIT_DECK -> 0.10f to 0.28f
                 HudLayoutStyle.HORIZON_MINIMAL -> 0.26f to 0f
                 HudLayoutStyle.VERTICAL_RAIL -> 0.14f to 0.08f
@@ -255,7 +257,7 @@ internal fun DashboardScreen(
             }
         }
 
-        // 2. Active HUD Layout (6 selectable designs × 7 color presets)
+        // 2. Active HUD Layout (5 selectable designs × 7 color presets)
         BoxWithConstraints(
             modifier =
                 Modifier
@@ -368,9 +370,7 @@ internal fun DashboardScreen(
                     )
                 }
 
-                HudLayoutStyle.FLOATING_GLASS,
-                HudLayoutStyle.SPORT_GAUGE,
-                -> {
+                HudLayoutStyle.FLOATING_GLASS -> {
                     val dockScale = state.settings.dockScale.coerceIn(MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
                     val musicScale = state.settings.musicScale.coerceIn(MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
                     val dockSlots = state.dockItems.size.coerceAtLeast(2)
@@ -445,25 +445,14 @@ internal fun DashboardScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         ScaledWidget(scale = state.settings.speedometerScale) {
-                            if (state.settings.hudLayout == HudLayoutStyle.SPORT_GAUGE) {
-                                SportGaugeSpeedometer(
-                                    speed = state.displaySpeed,
-                                    useMph = state.useMph,
-                                    speedLimit = state.speedLimitDisplay,
-                                    overspeedBufferUnits = state.settings.overspeedBufferUnits,
-                                    hazeState = hazeState,
-                                    onClick = { showTripStats = true },
-                                )
-                            } else {
-                                GraphiteSpeedPill(
-                                    speed = state.displaySpeed,
-                                    useMph = state.useMph,
-                                    speedLimit = state.speedLimitDisplay,
-                                    overspeedBufferUnits = state.settings.overspeedBufferUnits,
-                                    hazeState = hazeState,
-                                    onClick = { showTripStats = true },
-                                )
-                            }
+                            GraphiteSpeedPill(
+                                speed = state.displaySpeed,
+                                useMph = state.useMph,
+                                speedLimit = state.speedLimitDisplay,
+                                overspeedBufferUnits = state.settings.overspeedBufferUnits,
+                                hazeState = hazeState,
+                                onClick = { showTripStats = true },
+                            )
                         }
                         ScaledWidget(scale = dockScale) {
                             UnifiedDraggableDock(
@@ -581,13 +570,14 @@ internal fun GraphiteStatusBar(
     modifier: Modifier = Modifier,
 ) {
     val themeSpec = LocalButcherThemeSpec.current
+    val fontFamily = LocalButcherFontFamily.current
     val clock = rememberClockDisplayParts(nowEpochMs, settings.clockFormat)
 
     Row(
         modifier =
             modifier
-                .butcherGlass(shape = RoundedCornerShape(22.dp), hazeState = hazeState)
-                .padding(horizontal = 20.dp, vertical = 11.dp),
+                .butcherGlass(shape = RoundedCornerShape(8.dp), hazeState = hazeState)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -599,6 +589,7 @@ internal fun GraphiteStatusBar(
                 text = clock.timeDigits,
                 style =
                     TextStyle(
+                        fontFamily = fontFamily,
                         fontSize = 28.sp,
                         fontWeight = FontWeight.Light,
                         letterSpacing = (-0.5).sp,
@@ -641,7 +632,7 @@ internal fun GraphiteStatusBar(
             Row(
                 modifier =
                     Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable(onClick = onWeatherClick)
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -657,6 +648,7 @@ internal fun GraphiteStatusBar(
                     text = "$tempDisplay$unit",
                     style =
                         TextStyle(
+                            fontFamily = fontFamily,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Light,
                             fontFeatureSettings = "tnum",
@@ -683,16 +675,17 @@ internal fun GraphiteSpeedPill(
         animationSpec = tween(durationMillis = 340, easing = LinearOutSlowInEasing),
         label = "speedometer_interp",
     )
+    val fontFamily = LocalButcherFontFamily.current
     val shownSpeed = animatedSpeed.roundToInt().coerceAtLeast(0)
 
     Row(
         modifier =
             modifier
-                .butcherGlass(shape = RoundedCornerShape(50), hazeState = hazeState)
+                .butcherGlass(shape = RoundedCornerShape(8.dp), hazeState = hazeState)
                 .clickable(onClick = onClick)
                 .padding(
-                    start = 26.dp,
-                    end = if (speedLimit != null) 12.dp else 26.dp,
+                    start = 22.dp,
+                    end = if (speedLimit != null) 12.dp else 22.dp,
                     top = 9.dp,
                     bottom = 9.dp,
                 ),
@@ -707,6 +700,7 @@ internal fun GraphiteSpeedPill(
                 text = shownSpeed.toString(),
                 style =
                     TextStyle(
+                        fontFamily = fontFamily,
                         fontSize = 38.sp,
                         fontWeight = FontWeight.Light,
                         letterSpacing = (-1.0).sp,
@@ -743,6 +737,7 @@ internal fun GraphiteMusicBar(
     modifier: Modifier = Modifier,
 ) {
     val themeSpec = LocalButcherThemeSpec.current
+    val fontFamily = LocalButcherFontFamily.current
     var nowElapsedMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(music.isPlaying, music.positionUpdateElapsedMs) {
         nowElapsedMs = SystemClock.elapsedRealtime()
@@ -752,7 +747,7 @@ internal fun GraphiteMusicBar(
         }
     }
 
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(8.dp)
     Box(
         modifier =
             modifier
@@ -822,14 +817,14 @@ internal fun GraphiteMusicBar(
                         Image(
                             bitmap = artworkBitmap,
                             contentDescription = music.title,
-                            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)),
+                            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(6.dp)),
                         )
                     } else {
                         Box(
                             modifier =
                                 Modifier
                                     .size(52.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(6.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -915,6 +910,7 @@ internal fun GraphiteMusicBar(
                             text = formatSongTime(currentPosMs),
                             style =
                                 TextStyle(
+                                    fontFamily = fontFamily,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Normal,
                                     fontFeatureSettings = "tnum",
@@ -925,6 +921,7 @@ internal fun GraphiteMusicBar(
                             text = if (hasDuration) formatSongTime(music.durationMs) else "LIVE",
                             style =
                                 TextStyle(
+                                    fontFamily = fontFamily,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Normal,
                                     fontFeatureSettings = "tnum",
@@ -990,7 +987,7 @@ internal fun GraphiteMapControls(
     Column(
         modifier =
             modifier
-                .butcherGlass(shape = RoundedCornerShape(18.dp), hazeState = hazeState)
+                .butcherGlass(shape = RoundedCornerShape(8.dp), hazeState = hazeState)
                 .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1066,105 +1063,109 @@ private fun PermissionsOnboardingDialog(
         onDismissRequest = onComplete,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .widthIn(max = 580.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(24.dp),
-                    ).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "Welcome to Butcher Launcher",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "Grant these permissions so GPS speed, media controls, and the home button work right away.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            Column(
+                modifier =
+                    Modifier
+                        .widthIn(max = 580.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(14.dp),
+                        ).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Welcome to Butcher Launcher",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text =
+                            "Grant these permissions so GPS speed, media controls, " +
+                                "and the home button work right away.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
 
-            OnboardingPermissionRow(
-                icon = Lucide.MapPin,
-                title = "GPS Location",
-                subtitle = "Live map tracking, speedometer & local weather",
-                granted = hasLocationPermission,
-                actionLabel = "Grant",
-                onAction = onRequestLocationPermission,
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OnboardingPermissionRow(
-                    icon = Lucide.Bell,
-                    title = "Media & Notification Access",
-                    subtitle = "Shows current track, artwork & playback controls",
-                    granted = hasMediaPermission,
+                    icon = Lucide.MapPin,
+                    title = "GPS Location",
+                    subtitle = "Live map tracking, speedometer & local weather",
+                    granted = hasLocationPermission,
                     actionLabel = "Grant",
-                    onAction = {
-                        triedMediaAccess = true
-                        onOpenMediaAccessSettings()
-                    },
+                    onAction = onRequestLocationPermission,
                 )
-                if (!hasMediaPermission && triedMediaAccess) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text =
-                                "Blocked as a restricted setting? Tap Open App Info → ⋮ (top right) → " +
-                                    "Allow restricted settings, then press Back.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f).padding(end = 10.dp),
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                waitingForRestrictedUnlock = true
-                                onOpenSelfAppInfo()
-                            },
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OnboardingPermissionRow(
+                        icon = Lucide.Bell,
+                        title = "Media & Notification Access",
+                        subtitle = "Shows current track, artwork & playback controls",
+                        granted = hasMediaPermission,
+                        actionLabel = "Grant",
+                        onAction = {
+                            triedMediaAccess = true
+                            onOpenMediaAccessSettings()
+                        },
+                    )
+                    if (!hasMediaPermission && triedMediaAccess) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Open App Info")
+                            Text(
+                                text =
+                                    "Blocked as a restricted setting? Tap Open App Info → ⋮ (top right) → " +
+                                        "Allow restricted settings, then press Back.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f).padding(end = 10.dp),
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    waitingForRestrictedUnlock = true
+                                    onOpenSelfAppInfo()
+                                },
+                            ) {
+                                Text("Open App Info")
+                            }
                         }
                     }
                 }
-            }
 
-            OnboardingPermissionRow(
-                icon = Lucide.House,
-                title = "Default Home Launcher",
-                subtitle = "Opens Butcher automatically when pressing Home",
-                granted = isDefaultHomeLauncher,
-                actionLabel = "Set Default",
-                onAction = onOpenHomeLauncherSettings,
-            )
+                OnboardingPermissionRow(
+                    icon = Lucide.House,
+                    title = "Default Home Launcher",
+                    subtitle = "Opens Butcher automatically when pressing Home",
+                    granted = isDefaultHomeLauncher,
+                    actionLabel = "Set Default",
+                    onAction = onOpenHomeLauncherSettings,
+                )
 
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = onComplete) {
-                    Text("Skip for now")
-                }
-                Button(onClick = onComplete) {
-                    Text("Continue to Launcher")
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onComplete) {
+                        Text("Skip for now")
+                    }
+                    Button(onClick = onComplete) {
+                        Text("Continue to Launcher")
+                    }
                 }
             }
         }
@@ -1257,145 +1258,147 @@ private fun WeatherForecastDialog(
     val dayFmt = remember(locale) { SimpleDateFormat("EEE, d MMM", locale) }
 
     Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(24.dp),
-                    ).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(14.dp),
+                        ).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (weather != null) {
-                            Icon(
-                                imageVector = weatherSymbolIcon(weather.symbolCode),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(24.dp),
-                            )
-                            Text(
-                                text = "${celsiusToDisplayTemp(weather.temperatureC, useFahrenheit)}$unit",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Light,
-                            )
-                        } else {
-                            Text(
-                                text = "Weather Forecast",
-                                style = MaterialTheme.typography.titleLarge,
-                            )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (weather != null) {
+                                Icon(
+                                    imageVector = weatherSymbolIcon(weather.symbolCode),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                                Text(
+                                    text = "${celsiusToDisplayTemp(weather.temperatureC, useFahrenheit)}$unit",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Light,
+                                )
+                            } else {
+                                Text(
+                                    text = "Weather Forecast",
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                            }
                         }
+                        val sourceCaption =
+                            summary.stationId?.let { "Live Airport ($it) · 7-day offline cache" }
+                                ?: "7-day offline forecast cache"
+                        Text(
+                            text = sourceCaption,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    val sourceCaption =
-                        summary.stationId?.let { "Live Airport ($it) · 7-day offline cache" }
-                            ?: "7-day offline forecast cache"
+                    IconButton(onClick = onDismiss) {
+                        Icon(imageVector = Lucide.X, contentDescription = "Close forecast")
+                    }
+                }
+
+                if (summary.hourly.isNotEmpty()) {
                     Text(
-                        text = sourceCaption,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Next Hours",
+                        style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(imageVector = Lucide.X, contentDescription = "Close forecast")
-                }
-            }
-
-            if (summary.hourly.isNotEmpty()) {
-                Text(
-                    text = "Next Hours",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(summary.hourly, key = { it.timeEpochMs }) { entry ->
-                        Column(
-                            modifier =
-                                Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = hourFmt.format(Date(entry.timeEpochMs)).lowercase(locale),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Icon(
-                                imageVector = weatherSymbolIcon(entry.symbolCode),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = "${celsiusToDisplayTemp(entry.temperatureC, useFahrenheit)}°",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                            )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(summary.hourly, key = { it.timeEpochMs }) { entry ->
+                            Column(
+                                modifier =
+                                    Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = hourFmt.format(Date(entry.timeEpochMs)).lowercase(locale),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Icon(
+                                    imageVector = weatherSymbolIcon(entry.symbolCode),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "${celsiusToDisplayTemp(entry.temperatureC, useFahrenheit)}°",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            if (summary.daily.isNotEmpty()) {
-                Text(
-                    text = "5-Day Forecast",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    summary.daily.forEachIndexed { idx, day ->
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f))
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = if (idx == 0) "Today" else dayFmt.format(Date(day.dayEpochMs)),
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Icon(
-                                imageVector = weatherSymbolIcon(day.symbolCode),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Text(
-                                text = "${celsiusToDisplayTemp(day.minTempC, useFahrenheit)}°",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                text = " / ",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                text = "${celsiusToDisplayTemp(day.maxTempC, useFahrenheit)}$unit",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                            )
+                if (summary.daily.isNotEmpty()) {
+                    Text(
+                        text = "5-Day Forecast",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        summary.daily.forEachIndexed { idx, day ->
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f))
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (idx == 0) "Today" else dayFmt.format(Date(day.dayEpochMs)),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(
+                                    imageVector = weatherSymbolIcon(day.symbolCode),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Text(
+                                    text = "${celsiusToDisplayTemp(day.minTempC, useFahrenheit)}°",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = " / ",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = "${celsiusToDisplayTemp(day.maxTempC, useFahrenheit)}$unit",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
                         }
                     }
                 }
@@ -1432,70 +1435,84 @@ private fun TripStatsDialog(
     val maxDisplay = mpsToDisplaySpeed(tripStats.maxSpeedMps, useMph)
 
     Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(24.dp),
-                    ).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(14.dp),
+                        ).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text(
-                    text = "Trip Computer",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                IconButton(onClick = onDismiss) {
-                    Icon(imageVector = Lucide.X, contentDescription = "Close trip stats")
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                TripMetricTile(label = "Distance", value = distanceText, modifier = Modifier.weight(1f))
-                TripMetricTile(
-                    label = "Duration",
-                    value = formatTripDuration(elapsedMs),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                TripMetricTile(label = "Avg Speed", value = "$avgDisplay $speedUnit", modifier = Modifier.weight(1f))
-                TripMetricTile(label = "Max Speed", value = "$maxDisplay $speedUnit", modifier = Modifier.weight(1f))
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onResetTrip,
-                    modifier = Modifier.weight(1f),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(imageVector = Lucide.RotateCcw, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Reset Trip")
+                    Text(
+                        text = "Trip Computer",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(imageVector = Lucide.X, contentDescription = "Close trip stats")
+                    }
                 }
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("Done")
+                    TripMetricTile(label = "Distance", value = distanceText, modifier = Modifier.weight(1f))
+                    TripMetricTile(
+                        label = "Duration",
+                        value = formatTripDuration(elapsedMs),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TripMetricTile(
+                        label = "Avg Speed",
+                        value = "$avgDisplay $speedUnit",
+                        modifier = Modifier.weight(1f),
+                    )
+                    TripMetricTile(
+                        label = "Max Speed",
+                        value = "$maxDisplay $speedUnit",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onResetTrip,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = Lucide.RotateCcw,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Reset Trip")
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Done")
+                    }
                 }
             }
         }
@@ -1525,6 +1542,7 @@ private fun TripMetricTile(
             text = value,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }
@@ -1550,7 +1568,7 @@ internal fun GraphiteLocationPromptPill(
     Row(
         modifier =
             modifier
-                .butcherGlass(shape = RoundedCornerShape(18.dp), hazeState = hazeState)
+                .butcherGlass(shape = RoundedCornerShape(8.dp), hazeState = hazeState)
                 .clickable(onClick = onRequestLocationPermission)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

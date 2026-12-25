@@ -55,11 +55,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.butcher.launcher.BuildConfig
 import com.butcher.launcher.R
 import com.butcher.launcher.core.map.GccRegion
 import com.butcher.launcher.core.settings.ButcherSettings
 import com.butcher.launcher.core.settings.ClockFormatPreference
+import com.butcher.launcher.core.settings.HudFontStyle
 import com.butcher.launcher.core.settings.HudLayoutStyle
 import com.butcher.launcher.core.settings.MAX_MUSIC_AUTO_HIDE_SECONDS
 import com.butcher.launcher.core.settings.MAX_OVERSPEED_BUFFER_UNITS
@@ -70,6 +72,7 @@ import com.butcher.launcher.core.settings.TempUnitPreference
 import com.butcher.launcher.core.settings.ThemePreset
 import com.butcher.launcher.core.settings.WeatherProvider
 import com.butcher.launcher.ui.dashboard.DashboardUiState
+import com.butcher.launcher.ui.theme.fontFamilyFor
 import com.butcher.launcher.ui.theme.themeSpecFor
 import com.composables.icons.lucide.Bell
 import com.composables.icons.lucide.Check
@@ -354,6 +357,38 @@ private fun ColumnScope.ThemesTab(
         }
     }
 
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "HUD Font",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = "Typography applied across speedometer, clock, weather, and cockpit HUD.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val fontPairs = HudFontStyle.entries.chunked(2)
+        fontPairs.forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                rowItems.forEach { font ->
+                    HudFontCard(
+                        font = font,
+                        selected = settings.hudFont == font,
+                        onClick = { onUpdateSettings { it.copy(hudFont = font) } },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (rowItems.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+
     SettingSwitchRow(
         title = "Auto Day / Night Presets",
         subtitle = "Switch automatically between your chosen Day & Night presets at sunrise & sunset",
@@ -501,14 +536,14 @@ private fun HudLayoutMiniPreview(layout: HudLayoutStyle) {
                     Modifier
                         .align(Alignment.TopStart)
                         .size(18.dp, 5.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(2.dp))
                         .background(pillColor),
                 )
                 Box(
                     Modifier
                         .align(Alignment.BottomStart)
                         .size(14.dp, 6.dp)
-                        .clip(RoundedCornerShape(3.dp))
+                        .clip(RoundedCornerShape(2.dp))
                         .background(pillColor),
                 )
                 Box(
@@ -516,14 +551,14 @@ private fun HudLayoutMiniPreview(layout: HudLayoutStyle) {
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 7.dp)
                         .size(12.dp, 5.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(2.dp))
                         .background(accentColor),
                 )
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .size(20.dp, 5.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(2.dp))
                         .background(pillColor),
                 )
             }
@@ -536,31 +571,6 @@ private fun HudLayoutMiniPreview(layout: HudLayoutStyle) {
                         .height(8.dp)
                         .clip(RoundedCornerShape(3.dp))
                         .background(accentColor.copy(alpha = 0.85f)),
-                )
-            }
-
-            HudLayoutStyle.SPORT_GAUGE -> {
-                Box(
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .size(16.dp, 4.dp)
-                        .clip(CircleShape)
-                        .background(pillColor),
-                )
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 6.dp)
-                        .size(12.dp)
-                        .clip(CircleShape)
-                        .border(1.5.dp, accentColor, CircleShape),
-                )
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .size(20.dp, 4.dp)
-                        .clip(CircleShape)
-                        .background(pillColor),
                 )
             }
 
@@ -623,6 +633,83 @@ private fun HudLayoutMiniPreview(layout: HudLayoutStyle) {
                         .background(pillColor),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun HudFontCard(
+    font: HudFontStyle,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val previewFamily = remember(font) { fontFamilyFor(font) }
+    val borderColor =
+        if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+        }
+    val bgColor =
+        if (selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+        }
+    Row(
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(bgColor)
+                .border(width = if (selected) 1.5.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(14.dp))
+                .clickable(onClick = onClick)
+                .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .width(44.dp)
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(8.dp),
+                    ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "82",
+                fontFamily = previewFamily,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = font.displayName,
+                fontFamily = previewFamily,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            )
+            Text(
+                text = font.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (selected) {
+            Icon(
+                imageVector = Lucide.Check,
+                contentDescription = "Selected",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }
