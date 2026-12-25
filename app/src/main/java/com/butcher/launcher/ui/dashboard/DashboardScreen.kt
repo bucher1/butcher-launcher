@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -265,7 +266,7 @@ internal fun DashboardScreen(
                     .padding(horizontal = 18.dp, vertical = 14.dp),
         ) {
             Box(modifier = Modifier.align(Alignment.TopStart)) {
-                ScaledWidget(scale = state.settings.statusBarScale) {
+                ScaledWidget(scale = state.settings.effectiveScale(state.settings.statusBarScale)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -292,7 +293,7 @@ internal fun DashboardScreen(
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.CenterEnd),
             ) {
-                ScaledWidget(scale = state.settings.mapControlsScale) {
+                ScaledWidget(scale = state.settings.effectiveScale(state.settings.mapControlsScale)) {
                     GraphiteMapControls(
                         isFollowing = isFollowing,
                         northUp = state.settings.northUp,
@@ -385,6 +386,7 @@ internal fun DashboardScreen(
             state = state,
             onUpdateSettings = onUpdateSettings,
             onResetAllSettings = onResetAllSettings,
+            onToggleDockPin = onToggleDockPin,
             onResetDock = onResetDock,
             onToggleHiddenPackage = onToggleHiddenPackage,
             onRequestLocationPermission = onRequestLocationPermission,
@@ -405,7 +407,7 @@ internal fun ScaledWidget(
     scale: Float,
     content: @Composable () -> Unit,
 ) {
-    val clamped = scale.coerceIn(MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
+    val clamped = scale.coerceIn(0.65f, 1.85f)
     val base = LocalDensity.current
     val scaled =
         remember(base, clamped) {
@@ -451,9 +453,9 @@ internal fun BorderlessTopStatus(
                 text = clock.timeDigits,
                 style =
                     TextStyle(
-                        fontSize = 30.sp,
+                        fontSize = 42.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.6).sp,
+                        letterSpacing = (-0.8).sp,
                         fontFeatureSettings = "tnum",
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
@@ -461,10 +463,10 @@ internal fun BorderlessTopStatus(
             if (clock.amPm.isNotEmpty()) {
                 Text(
                     text = clock.amPm,
-                    fontSize = 13.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 4.dp),
+                    modifier = Modifier.padding(bottom = 6.dp),
                 )
             }
         }
@@ -472,9 +474,9 @@ internal fun BorderlessTopStatus(
         if (settings.showDateWithClock) {
             Text(
                 text = clock.dateText,
-                fontSize = 13.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
-                letterSpacing = 0.5.sp,
+                letterSpacing = 0.6.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -486,24 +488,24 @@ internal fun BorderlessTopStatus(
             Row(
                 modifier =
                     Modifier
-                        .padding(top = 2.dp)
+                        .padding(top = 3.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(onClick = onWeatherClick)
                         .padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 Icon(
                     imageVector = weatherSymbolIcon(weather.symbolCode),
                     contentDescription = "Weather forecast",
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f),
-                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
+                    modifier = Modifier.size(20.dp),
                 )
                 Text(
                     text = "$tempDisplay$unit",
                     style =
                         TextStyle(
-                            fontSize = 15.sp,
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum",
                             color = MaterialTheme.colorScheme.onSurface,
@@ -548,9 +550,13 @@ internal fun MonolithBottomConsole(
     val subtleBorder = themeSpec.glassHairline.copy(alpha = 0.24f)
     val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
 
+    val overallScale = state.settings.overallUiScale
+    val consoleMinHeight = (98f * overallScale).coerceIn(78f, 148f).dp
+    val dividerHeight = (50f * overallScale).coerceIn(38f, 76f).dp
+
     val widthModifier =
         if (showLeftZone) {
-            Modifier.fillMaxWidth().widthIn(max = 1140.dp)
+            Modifier.fillMaxWidth().widthIn(max = 1220.dp)
         } else {
             Modifier.wrapContentWidth()
         }
@@ -560,46 +566,48 @@ internal fun MonolithBottomConsole(
             modifier
                 .then(widthModifier)
                 .animateContentSize(animationSpec = tween(durationMillis = 240, easing = LinearOutSlowInEasing))
-                .height(82.dp)
+                .heightIn(min = consoleMinHeight)
                 .clip(consoleShape)
                 .background(consoleSurface)
                 .border(width = 1.dp, color = subtleBorder, shape = consoleShape)
-                .padding(horizontal = 18.dp),
+                .padding(horizontal = 24.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         if (showLeftZone) {
             Box(
-                modifier = Modifier.weight(1.15f),
+                modifier = Modifier.weight(1.05f),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (showMusic) {
-                    ConsoleMusicSection(
-                        music = state.music,
-                        onPlayPause = onMusicPlayPause,
-                        onNext = onMusicNext,
-                        onPrev = onMusicPrev,
-                        onSeek = onMusicSeek,
-                        onOpenMediaAccess = onOpenMediaAccess,
-                    )
-                } else {
-                    ConsoleTripStatsSection(
-                        tripStats = state.tripStats,
-                        useMph = state.useMph,
-                        onClick = onTripClick,
-                    )
+                ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
+                    if (showMusic) {
+                        ConsoleMusicSection(
+                            music = state.music,
+                            onPlayPause = onMusicPlayPause,
+                            onNext = onMusicNext,
+                            onPrev = onMusicPrev,
+                            onSeek = onMusicSeek,
+                            onOpenMediaAccess = onOpenMediaAccess,
+                        )
+                    } else {
+                        ConsoleTripStatsSection(
+                            tripStats = state.tripStats,
+                            useMph = state.useMph,
+                            onClick = onTripClick,
+                        )
+                    }
                 }
             }
             Box(
                 modifier =
                     Modifier
                         .width(1.dp)
-                        .height(44.dp)
+                        .height(dividerHeight)
                         .background(dividerColor),
             )
         }
 
-        ScaledWidget(scale = state.settings.dockScale) {
+        ScaledWidget(scale = state.settings.effectiveScale(state.settings.dockScale)) {
             UnifiedDraggableDock(
                 dockItems = state.dockItems,
                 monochromeIcons = state.settings.monochromeDockIcons,
@@ -609,9 +617,9 @@ internal fun MonolithBottomConsole(
                 onReorderDock = onReorderDock,
                 onOpenDrawer = onOpenDrawer,
                 onOpenSettings = onOpenSettings,
-                slotSize = 46.dp,
-                iconSize = 24.dp,
-                spacing = 10.dp,
+                slotSize = 52.dp,
+                iconSize = 27.dp,
+                spacing = 12.dp,
                 withGlassContainer = false,
             )
         }
@@ -620,20 +628,21 @@ internal fun MonolithBottomConsole(
             modifier =
                 Modifier
                     .width(1.dp)
-                    .height(44.dp)
+                    .height(dividerHeight)
                     .background(dividerColor),
         )
 
         Box(
-            modifier = if (showLeftZone) Modifier.weight(0.85f) else Modifier.wrapContentWidth(),
-            contentAlignment = Alignment.CenterEnd,
+            modifier = if (showLeftZone) Modifier.weight(0.95f) else Modifier.wrapContentWidth(),
+            contentAlignment = if (showLeftZone) Alignment.CenterStart else Alignment.CenterEnd,
         ) {
-            ScaledWidget(scale = state.settings.speedometerScale) {
+            ScaledWidget(scale = state.settings.effectiveScale(state.settings.speedometerScale)) {
                 ConsoleSpeedCluster(
                     speed = state.displaySpeed,
                     useMph = state.useMph,
                     speedLimit = state.speedLimitDisplay,
                     overspeedBufferUnits = state.settings.overspeedBufferUnits,
+                    spreadHorizontally = showLeftZone,
                     onClick = onTripClick,
                 )
             }
@@ -647,6 +656,7 @@ private fun ConsoleSpeedCluster(
     useMph: Boolean,
     speedLimit: Int?,
     overspeedBufferUnits: Int,
+    spreadHorizontally: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -668,43 +678,49 @@ private fun ConsoleSpeedCluster(
     Row(
         modifier =
             modifier
+                .then(if (spreadHorizontally) Modifier.fillMaxWidth() else Modifier)
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onClick)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement =
+            if (spreadHorizontally) {
+                Arrangement.SpaceBetween
+            } else {
+                Arrangement.spacedBy(22.dp)
+            },
     ) {
         Column(
             horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = shownSpeed.toString(),
                     style =
                         TextStyle(
-                            fontSize = 40.sp,
+                            fontSize = 50.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = (-1.2).sp,
+                            letterSpacing = (-1.4).sp,
                             fontFeatureSettings = "tnum",
                             color = speedColor,
                         ),
                 )
                 Text(
                     text = stringResource(if (useMph) R.string.unit_mph else R.string.unit_kmh).uppercase(Locale.US),
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.7.sp,
+                    letterSpacing = 0.8.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 7.dp),
+                    modifier = Modifier.padding(bottom = 9.dp),
                 )
             }
-            Canvas(modifier = Modifier.width(116.dp).height(4.dp)) {
+            Canvas(modifier = Modifier.width(156.dp).height(5.dp)) {
                 val centerY = size.height / 2f
-                val strokePx = 3.5.dp.toPx()
+                val strokePx = 4.dp.toPx()
                 drawLine(
                     color = barTrackColor,
                     start = Offset(0f, centerY),
@@ -725,7 +741,7 @@ private fun ConsoleSpeedCluster(
         }
 
         if (speedLimit != null) {
-            SpeedLimitBadge(speedLimit = speedLimit, size = 46.dp)
+            SpeedLimitBadge(speedLimit = speedLimit, size = 54.dp)
         }
     }
 }
@@ -789,7 +805,7 @@ private fun ConsoleTripMetric(
             text = value,
             style =
                 TextStyle(
-                    fontSize = 18.sp,
+                    fontSize = 23.sp,
                     fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum",
                     color = MaterialTheme.colorScheme.onSurface,
@@ -798,9 +814,9 @@ private fun ConsoleTripMetric(
         )
         Text(
             text = label,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
-            letterSpacing = 0.8.sp,
+            letterSpacing = 0.9.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )

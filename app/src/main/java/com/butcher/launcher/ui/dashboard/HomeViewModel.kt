@@ -160,6 +160,7 @@ internal class HomeViewModel(
             settingsRepo.settingsFlow.collect { latestSettingsState.value = it }
         }
         viewModelScope.launch {
+            weatherRepo.preload()
             refreshWeatherFromOfflineCache(System.currentTimeMillis())
             if (speedTelemetryState.value.location == null) {
                 settingsRepo.readLastLocation()?.let { saved ->

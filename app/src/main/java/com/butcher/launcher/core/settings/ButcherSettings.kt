@@ -99,12 +99,15 @@ internal data class ButcherSettings(
     val allowMeteredDownloads: Boolean = false,
     val onboardingCompleted: Boolean = false,
     val cacheRadiusKm: Int = 50,
+    val overallUiScale: Float = 1.0f,
     val statusBarScale: Float = 1.0f,
     val speedometerScale: Float = 1.0f,
     val dockScale: Float = 1.0f,
     val musicScale: Float = 1.0f,
     val mapControlsScale: Float = 1.0f,
 ) {
+    fun effectiveScale(elementScale: Float): Float = (overallUiScale * elementScale).coerceIn(0.65f, 1.85f)
+
     fun resolveUseMph(locale: Locale = Locale.getDefault()): Boolean =
         when (speedUnit) {
             SpeedUnitPreference.AUTO -> isMphLocale(locale)

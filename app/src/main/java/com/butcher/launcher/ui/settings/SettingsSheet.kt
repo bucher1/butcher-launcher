@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.butcher.launcher.BuildConfig
 import com.butcher.launcher.R
+import com.butcher.launcher.core.apps.DockItem
 import com.butcher.launcher.core.map.GccRegion
 import com.butcher.launcher.core.settings.ButcherSettings
 import com.butcher.launcher.core.settings.ClockFormatPreference
@@ -113,6 +114,7 @@ internal fun SettingsSheet(
     state: DashboardUiState,
     onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
     onResetAllSettings: () -> Unit,
+    onToggleDockPin: (String) -> Unit,
     onResetDock: () -> Unit,
     onToggleHiddenPackage: (String) -> Unit,
     onRequestLocationPermission: () -> Unit,
@@ -253,6 +255,7 @@ internal fun SettingsSheet(
                             MusicDockTab(
                                 state = state,
                                 onUpdateSettings = onUpdateSettings,
+                                onToggleDockPin = onToggleDockPin,
                                 onToggleHiddenPackage = onToggleHiddenPackage,
                                 onResetDock = onResetDock,
                             )
@@ -546,9 +549,19 @@ private fun ColumnScope.DisplayMapTab(
         )
     }
     Text(
-        text = "Widget Sizes",
+        text = "UI & Widget Sizes",
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold,
+    )
+    Text(
+        text = "Scale the entire dashboard together, or fine-tune individual widgets below.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    WidgetScaleSlider(
+        label = "Overall UI Scale (All Elements)",
+        scale = settings.overallUiScale,
+        onScaleChange = { s -> onUpdateSettings { it.copy(overallUiScale = s) } },
     )
     WidgetScaleSlider(
         label = "Clock, Date & Weather",
@@ -579,6 +592,7 @@ private fun ColumnScope.DisplayMapTab(
         onClick = {
             onUpdateSettings {
                 it.copy(
+                    overallUiScale = 1.0f,
                     statusBarScale = 1.0f,
                     speedometerScale = 1.0f,
                     dockScale = 1.0f,
@@ -750,6 +764,7 @@ private fun ColumnScope.ClockUnitsTab(
 private fun ColumnScope.MusicDockTab(
     state: DashboardUiState,
     onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
+    onToggleDockPin: (String) -> Unit,
     onToggleHiddenPackage: (String) -> Unit,
     onResetDock: () -> Unit,
 ) {
@@ -875,6 +890,80 @@ private fun ColumnScope.MusicDockTab(
         checked = state.settings.showTripWhenIdle,
         onCheckedChange = { enabled -> onUpdateSettings { it.copy(showTripWhenIdle = enabled) } },
     )
+
+    val pinnedDockApps =
+        remember(state.dockItems) {
+            state.dockItems.filterIsInstance<DockItem.App>().map { it.app }
+        }
+    val pinnedPackageSet =
+        remember(pinnedDockApps) {
+            pinnedDockApps.map { it.packageName }.toSet()
+        }
+    val availableToAdd =
+        remember(state.installedApps, pinnedPackageSet) {
+            state.installedApps
+                .filter { it.packageName !in pinnedPackageSet }
+                .sortedBy { it.label.lowercase(Locale.US) }
+        }
+    var showAddAppsPicker by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Dock Apps (${pinnedDockApps.size} / 8)",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = "Tap an app below to remove it from the dock, or add any installed app in the same place.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (pinnedDockApps.isEmpty()) {
+            Text(
+                text = "No apps on dock yet — tap Add App below.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                pinnedDockApps.forEach { app ->
+                    FilterChip(
+                        selected = true,
+                        onClick = { onToggleDockPin(app.packageName) },
+                        label = { Text("${app.label} ✕") },
+                    )
+                }
+            }
+        }
+        if (availableToAdd.isNotEmpty()) {
+            OutlinedButton(onClick = { showAddAppsPicker = !showAddAppsPicker }) {
+                Icon(
+                    imageVector = if (showAddAppsPicker) Lucide.Minus else Lucide.Plus,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(if (showAddAppsPicker) "Hide App Picker" else "Add App to Dock")
+            }
+            if (showAddAppsPicker) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    availableToAdd.forEach { app ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onToggleDockPin(app.packageName) },
+                            label = { Text("+ ${app.label}") },
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     Text(
         text = "Optional Dock Shortcuts",

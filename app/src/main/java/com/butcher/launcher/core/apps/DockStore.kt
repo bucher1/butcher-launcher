@@ -3,6 +3,7 @@ package com.butcher.launcher.core.apps
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -14,7 +15,7 @@ import kotlinx.coroutines.flow.map
 import java.io.IOException
 import java.util.Locale
 
-private const val MAX_PINNED_APPS = 6
+private const val MAX_PINNED_APPS = 8
 private val Context.dockDataStore: DataStore<Preferences> by preferencesDataStore(name = "butcher_dock")
 
 internal enum class DockShortcutKind(
@@ -90,12 +91,14 @@ internal class DockStore private constructor(
                     throw err
                 }
             }.map { prefs ->
-                val raw = prefs[KEY_PINNED] ?: return@map emptyList()
-                raw
+                val customized = prefs[KEY_PINNED_CUSTOMIZED] == true
+                val raw = prefs[KEY_PINNED] ?: if (customized) "" else return@map emptyList()
+                val parsed = raw
                     .split(',')
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
                     .take(MAX_PINNED_APPS)
+                if (customized && parsed.isEmpty()) listOf(EMPTY_PINNED_SENTINEL) else parsed
             }
 
     val dockOrderFlow: Flow<List<String>> =
@@ -119,6 +122,9 @@ internal class DockStore private constructor(
         installed: List<AppEntry>,
     ): List<AppEntry> {
         val byPkg = installed.associateBy { it.packageName }
+        if (pinnedPackages.size == 1 && pinnedPackages[0] == EMPTY_PINNED_SENTINEL) {
+            return emptyList()
+        }
         if (pinnedPackages.isNotEmpty()) {
             val matched = pinnedPackages.mapNotNull { byPkg[it] }
             if (matched.isNotEmpty()) return matched.take(MAX_PINNED_APPS)
@@ -177,15 +183,16 @@ internal class DockStore private constructor(
         installedApps: List<AppEntry>,
     ) {
         dataStore.edit { prefs ->
+            val customized = prefs[KEY_PINNED_CUSTOMIZED] == true
             val saved =
                 (prefs[KEY_PINNED] ?: "")
                     .split(',')
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
-            // Seed with current default dock apps on first customization so pinning an app
-            // adds it to the dock instead of replacing Music / Nav / Browser.
+            // Seed with current default dock apps on first customization so pinning/removing an app
+            // edits the visible dock instead of wiping Music / Nav / Browser.
             val current =
-                if (saved.isEmpty()) {
+                if (!customized && saved.isEmpty()) {
                     resolveDockApps(emptyList(), installedApps).map { it.packageName }.toMutableList()
                 } else {
                     saved.toMutableList()
@@ -196,6 +203,7 @@ internal class DockStore private constructor(
                 if (current.size >= MAX_PINNED_APPS) current.removeAt(current.lastIndex)
                 current.add(packageName)
             }
+            prefs[KEY_PINNED_CUSTOMIZED] = true
             prefs[KEY_PINNED] = current.joinToString(",")
         }
     }
@@ -209,6 +217,7 @@ internal class DockStore private constructor(
     suspend fun resetDefaults() {
         dataStore.edit { prefs ->
             prefs.remove(KEY_PINNED)
+            prefs.remove(KEY_PINNED_CUSTOMIZED)
             prefs.remove(KEY_DOCK_ORDER)
         }
     }
@@ -229,7 +238,9 @@ internal class DockStore private constructor(
     }
 
     companion object {
+        private const val EMPTY_PINNED_SENTINEL = "__none__"
         private val KEY_PINNED = stringPreferencesKey("pinned_packages")
+        private val KEY_PINNED_CUSTOMIZED = booleanPreferencesKey("dock_pinned_customized")
         private val KEY_DOCK_ORDER = stringPreferencesKey("dock_order_ids")
         private val holder = ProcessSingleton(::DockStore)
 

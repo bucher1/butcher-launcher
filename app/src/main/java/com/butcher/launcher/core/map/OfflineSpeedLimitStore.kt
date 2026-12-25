@@ -85,6 +85,7 @@ internal class OfflineSpeedLimitStore(
             .build()
 
     private val lock = Any()
+    private val loadLock = Any()
     private val regionSegments = LinkedHashMap<String, List<SpeedLimitSegment>>()
 
     @Volatile
@@ -93,17 +94,19 @@ internal class OfflineSpeedLimitStore(
     @Volatile
     private var loadedFromDisk: Boolean = false
 
-    fun hasData(): Boolean {
-        ensureLoaded()
-        return grid.isNotEmpty()
-    }
+    /** Preload cached speed-limit files from disk on Dispatchers.IO without blocking UI readers. */
+    suspend fun preload() =
+        withContext(Dispatchers.IO) {
+            ensureLoaded()
+        }
+
+    fun hasData(): Boolean = grid.isNotEmpty()
 
     /** Return whether speed-limit segments exist near ([latitude], [longitude]). */
     fun hasDataNear(
         latitude: Double,
         longitude: Double,
     ): Boolean {
-        ensureLoaded()
         val currentGrid = grid
         if (currentGrid.isEmpty()) return false
         val cellLat = cellIndex(latitude)
@@ -127,7 +130,6 @@ internal class OfflineSpeedLimitStore(
         longitude: Double,
         bearingDeg: Float? = null,
     ): Int? {
-        ensureLoaded()
         val currentGrid = grid
         if (currentGrid.isEmpty()) return null
         val cellLat = cellIndex(latitude)
@@ -172,7 +174,6 @@ internal class OfflineSpeedLimitStore(
         longitude: Double,
         bearingDeg: Float? = null,
     ): Pair<Double, Double>? {
-        ensureLoaded()
         val currentGrid = grid
         if (currentGrid.isEmpty()) return null
         val cellLat = cellIndex(latitude)
@@ -255,11 +256,13 @@ internal class OfflineSpeedLimitStore(
                         if (segments.isEmpty()) return@use
                         val safeKey = sanitizeRegionKey(regionKey)
                         writeSegmentsToDisk(safeKey, segments)
-                        synchronized(lock) {
-                            regionSegments[safeKey] = segments
-                            grid = buildSpatialGrid(regionSegments.values.flatten())
-                            loadedFromDisk = true
-                        }
+                        val allSegments =
+                            synchronized(lock) {
+                                regionSegments[safeKey] = segments
+                                regionSegments.values.flatten()
+                            }
+                        grid = buildSpatialGrid(allSegments)
+                        loadedFromDisk = true
                         Log.i(TAG, "Overpass refresh loaded ${segments.size} segments for '$safeKey' ($url)")
                         return@withContext true
                     }
@@ -287,8 +290,9 @@ internal class OfflineSpeedLimitStore(
 
     private fun ensureLoaded() {
         if (loadedFromDisk) return
-        synchronized(lock) {
+        synchronized(loadLock) {
             if (loadedFromDisk) return
+            val loaded = LinkedHashMap<String, List<SpeedLimitSegment>>()
             val files = storageDir.listFiles().orEmpty()
             for (file in files) {
                 if (!file.isFile || !file.name.endsWith(SPEED_LIMIT_EXT)) continue
@@ -303,14 +307,23 @@ internal class OfflineSpeedLimitStore(
                 try {
                     val segments = readSegmentsFromDisk(file.readText(Charsets.UTF_8))
                     if (segments.isNotEmpty()) {
-                        regionSegments[key] = segments
+                        loaded[key] = segments
                     }
                 } catch (err: Exception) {
                     Log.w(TAG, "Failed reading offline speed limits (${file.name}): ${err.message}")
                 }
             }
-            if (regionSegments.isNotEmpty()) {
-                grid = buildSpatialGrid(regionSegments.values.flatten())
+            val allSegments =
+                synchronized(lock) {
+                    for ((k, v) in loaded) {
+                        if (!regionSegments.containsKey(k)) {
+                            regionSegments[k] = v
+                        }
+                    }
+                    regionSegments.values.flatten()
+                }
+            if (allSegments.isNotEmpty()) {
+                grid = buildSpatialGrid(allSegments)
             }
             loadedFromDisk = true
         }

@@ -77,28 +77,62 @@
                 align-items: center;
                 justify-content: center;
             }
+            @keyframes marker-breathe {
+                0%,
+                100% {
+                    transform: scale(0.96);
+                    opacity: 0.56;
+                }
+                50% {
+                    transform: scale(1.04);
+                    opacity: 0.86;
+                }
+            }
             .self-marker svg {
                 display: block;
                 position: relative;
-                z-index: 2;
-                filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.38));
+                z-index: 3;
+                filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.52));
             }
             .self-marker .halo-ring {
                 position: absolute;
                 left: 50%;
                 top: 50%;
-                width: 58px;
-                height: 58px;
-                margin: -29px 0 0 -29px;
+                width: 96px;
+                height: 96px;
+                margin: -48px 0 0 -48px;
                 border-radius: 50%;
-                border: 1.25px solid var(--marker-color, #e2e8f0);
+                border: 1.25px solid rgba(241, 245, 249, 0.36);
                 background: radial-gradient(
                     circle,
-                    var(--marker-color, #e2e8f0) 0%,
-                    transparent 72%
+                    rgba(241, 245, 249, 0.16) 0%,
+                    rgba(226, 232, 240, 0.08) 56%,
+                    rgba(226, 232, 240, 0) 100%
                 );
-                opacity: 0.24;
+                box-shadow: 0 0 22px rgba(226, 232, 240, 0.14);
                 z-index: 1;
+                box-sizing: border-box;
+                animation: marker-breathe 3.2s ease-in-out infinite;
+            }
+            .self-marker .puck-disc {
+                position: absolute;
+                left: 50%;
+                top: 50%;
+                width: 62px;
+                height: 62px;
+                margin: -31px 0 0 -31px;
+                border-radius: 50%;
+                border: 1.5px solid rgba(248, 250, 252, 0.58);
+                background: radial-gradient(
+                    circle at 36% 28%,
+                    rgba(255, 255, 255, 0.3) 0%,
+                    rgba(203, 213, 225, 0.16) 52%,
+                    rgba(15, 23, 42, 0.44) 100%
+                );
+                box-shadow:
+                    0 6px 18px rgba(0, 0, 0, 0.5),
+                    inset 0 1px 2px rgba(255, 255, 255, 0.38);
+                z-index: 2;
                 box-sizing: border-box;
             }
             /* Position lost (a tunnel): grey the chevron whatever its colour.
@@ -109,6 +143,9 @@
             }
             .self-marker.stale .halo-ring {
                 display: none;
+            }
+            .self-marker.stale .puck-disc {
+                opacity: 0.45;
             }
             /* Style-swap cross-fade (OSM backend only): a frozen capture of the
          outgoing style pinned over the map, faded out once the incoming
@@ -133,25 +170,35 @@
         <div id="self-marker" class="self-marker">
             <!-- Decorative self-location chevron; the host UI owns the accessible name. -->
             <span class="halo-ring"></span>
+            <span class="puck-disc"></span>
             <svg
-                width="42"
-                height="42"
+                width="36"
+                height="36"
                 viewBox="0 0 44 44"
                 xmlns="http://www.w3.org/2000/svg"
                 aria-hidden="true"
             >
                 <!-- First path receives live theme markerColor fill from chevron.ts -->
-                <path d="M22 4 L38 37 L22 29 L6 37 Z" fill="#3367D6" stroke="none" />
-                <!-- Left specular highlight facet -->
-                <polygon points="22,4 6,37 22,29" fill="rgba(255,255,255,0.20)" />
+                <path d="M22 5 L37 36 L22 28.5 L7 36 Z" fill="#F8FAFC" stroke="none" />
+                <!-- Left bright metallic specular facet -->
+                <polygon points="22,5 7,36 22,28.5" fill="rgba(255,255,255,0.42)" />
                 <!-- Right shaded 3D bevel facet -->
-                <polygon points="22,4 38,37 22,29" fill="rgba(0,0,0,0.24)" />
+                <polygon points="22,5 37,36 22,28.5" fill="rgba(15,23,42,0.34)" />
+                <!-- Center specular ridge -->
+                <line
+                    x1="22"
+                    y1="5.5"
+                    x2="22"
+                    y2="28.5"
+                    stroke="rgba(255,255,255,0.65)"
+                    stroke-width="1.0"
+                />
                 <!-- Crisp outer specular rim -->
                 <path
-                    d="M22 4 L38 37 L22 29 L6 37 Z"
+                    d="M22 5 L37 36 L22 28.5 L7 36 Z"
                     fill="none"
-                    stroke="rgba(255,255,255,0.94)"
-                    stroke-width="1.8"
+                    stroke="rgba(255,255,255,0.96)"
+                    stroke-width="1.4"
                     stroke-linejoin="round"
                 />
             </svg>

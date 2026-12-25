@@ -89,14 +89,17 @@ internal class WeatherRepository private constructor(
     @Volatile
     private var loadedFromDisk: Boolean = false
 
+    suspend fun preload() =
+        withContext(Dispatchers.IO) {
+            ensureLoaded()
+        }
+
     fun currentOfflineSnapshot(nowEpochMs: Long = System.currentTimeMillis()): WeatherSnapshot? {
-        ensureLoaded()
         val forecast = cachedForecast ?: return null
         return resolveSnapshotFromForecast(forecast, nowEpochMs)
     }
 
     fun currentOfflineForecastSummary(nowEpochMs: Long = System.currentTimeMillis()): WeatherForecastSummary? {
-        ensureLoaded()
         val forecast = cachedForecast ?: return null
         return buildForecastSummary(forecast, nowEpochMs)
     }
@@ -110,7 +113,7 @@ internal class WeatherRepository private constructor(
         force: Boolean = false,
         nowEpochMs: Long = System.currentTimeMillis(),
     ): WeatherSnapshot? {
-        ensureLoaded()
+        withContext(Dispatchers.IO) { ensureLoaded() }
         val existing = cachedForecast
         val locationMoved =
             existing != null &&

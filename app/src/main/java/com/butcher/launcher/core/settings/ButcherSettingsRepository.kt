@@ -74,6 +74,7 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_ALLOW_METERED] = next.allowMeteredDownloads
             prefs[KEY_ONBOARDING_COMPLETED] = next.onboardingCompleted
             prefs[KEY_CACHE_RADIUS_KM] = next.cacheRadiusKm.coerceIn(10, 150)
+            prefs[KEY_SCALE_OVERALL] = safeFloat(next.overallUiScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
             prefs[KEY_SCALE_STATUS] = safeFloat(next.statusBarScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
             prefs[KEY_SCALE_SPEED] = safeFloat(next.speedometerScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
             prefs[KEY_SCALE_DOCK] = safeFloat(next.dockScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
@@ -155,6 +156,8 @@ internal class ButcherSettingsRepository private constructor(
             allowMeteredDownloads = prefs[KEY_ALLOW_METERED] ?: defaults.allowMeteredDownloads,
             onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: defaults.onboardingCompleted,
             cacheRadiusKm = (prefs[KEY_CACHE_RADIUS_KM] ?: defaults.cacheRadiusKm).coerceIn(10, 150),
+            overallUiScale =
+                safeFloat(prefs[KEY_SCALE_OVERALL], defaults.overallUiScale, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE),
             statusBarScale =
                 safeFloat(prefs[KEY_SCALE_STATUS], defaults.statusBarScale, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE),
             speedometerScale =
@@ -222,6 +225,7 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_ALLOW_METERED = booleanPreferencesKey("allow_metered_downloads")
         private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         private val KEY_CACHE_RADIUS_KM = intPreferencesKey("cache_radius_km")
+        private val KEY_SCALE_OVERALL = floatPreferencesKey("scale_overall_ui")
         private val KEY_SCALE_STATUS = floatPreferencesKey("scale_status_bar")
         private val KEY_SCALE_SPEED = floatPreferencesKey("scale_speedometer")
         private val KEY_SCALE_DOCK = floatPreferencesKey("scale_dock")

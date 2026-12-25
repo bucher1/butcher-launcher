@@ -17,7 +17,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val CACHE_DIR_NAME = "offline_tile_cache"
-private const val AUTO_SPEED_LIMIT_RADIUS_KM = 15.0
 private const val AUTO_UPDATE_INTERVAL_HOURS = 24L
 private val AUTO_UPDATE_INTERVAL_MS = TimeUnit.HOURS.toMillis(AUTO_UPDATE_INTERVAL_HOURS)
 
@@ -91,6 +90,7 @@ internal class OfflineMapCacheManager private constructor(
         scope.launch {
             val stats = cache.stats()
             val meta = cache.readMetadata()
+            speedLimits.preload()
             val hasSpeed = speedLimits.hasData()
             mutableState.update {
                 it.copy(
@@ -134,13 +134,18 @@ internal class OfflineMapCacheManager private constructor(
     fun ensureSpeedLimitsAroundOnce(
         lat: Double,
         lon: Double,
-        radiusKm: Double = AUTO_SPEED_LIMIT_RADIUS_KM,
+        radiusKm: Double = DEFAULT_AREA_RADIUS_KM,
     ) {
         if (speedLimits.hasDataNear(lat, lon)) return
         if (!speedLimitAutoFetchInFlight.compareAndSet(false, true)) return
         speedLimitJob =
             scope.launch {
                 try {
+                    speedLimits.preload()
+                    if (speedLimits.hasDataNear(lat, lon)) {
+                        mutableState.update { it.copy(speedLimitsLoaded = true) }
+                        return@launch
+                    }
                     val ok =
                         speedLimits.refreshBounds(
                             bounds = boundsAround(lat, lon, radiusKm),
@@ -230,6 +235,7 @@ internal class OfflineMapCacheManager private constructor(
 
                     val remote = cache.fetchRemotePlanetOrNull(normalizedHost) ?: return@launch
                     if (!force && remote.tileTemplate == meta.tileTemplate && meta.tileHost == normalizedHost) {
+                        speedLimits.preload()
                         if (meta.bahrainCached && !speedLimits.hasData()) {
                             speedLimits.refreshBounds(BahrainBounds, regionKey = REGION_BAHRAIN)
                         }
