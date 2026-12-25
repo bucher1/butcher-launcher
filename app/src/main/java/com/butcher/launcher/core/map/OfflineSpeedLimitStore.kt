@@ -49,6 +49,8 @@ private const val MAX_MATCH_DISTANCE_METERS = 35.0
 private const val MAX_BEARING_DIFF_DEG = 55.0
 private const val METERS_PER_DEG_LAT = 111_320.0
 private const val MPH_TO_KMH = 1.60934
+private const val INNER_STREET_FALLBACK_KMH = 50
+private const val MAX_OVERPASS_JSON_CHARS = 15_000_000
 
 internal const val REGION_BAHRAIN = "bahrain"
 internal const val REGION_CUSTOM = "custom"
@@ -79,9 +81,9 @@ internal class OfflineSpeedLimitStore(
         HttpClients.plain
             .newBuilder()
             .dns(ipv4FirstDns)
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(55, TimeUnit.SECONDS)
-            .callTimeout(65, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .callTimeout(30, TimeUnit.SECONDS)
             .build()
 
     private val lock = Any()
@@ -161,7 +163,9 @@ internal class OfflineSpeedLimitStore(
                 }
             }
         }
-        return bestAlignedSpeed ?: bestAnySpeed
+        val matched = bestAlignedSpeed ?: bestAnySpeed
+        if (matched != null) return matched
+        return if (hasDataNear(latitude, longitude)) INNER_STREET_FALLBACK_KMH else null
     }
 
     /**
@@ -220,20 +224,21 @@ internal class OfflineSpeedLimitStore(
         withContext(Dispatchers.IO) {
             ensureLoaded()
             val spanDeg = max(bounds.maxLat - bounds.minLat, bounds.maxLon - bounds.minLon)
-            val timeoutSec = if (spanDeg > 1.0) 50 else 35
-            val localRoadRegex =
-                "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$"
-            val highwayFilter =
-                if (spanDeg > 1.0) {
-                    "[\"highway\"~\"^(motorway|trunk|primary|secondary)(_link)?$\"][\"maxspeed\"]"
-                } else {
-                    "[\"highway\"~\"$localRoadRegex\"]"
-                }
+            val timeoutSec = if (spanDeg > 1.0) 30 else 20
+            val bbox = "(${bounds.minLat},${bounds.minLon},${bounds.maxLat},${bounds.maxLon})"
             val query =
-                "[out:json][timeout:$timeoutSec];" +
-                    "way$highwayFilter" +
-                    "(${bounds.minLat},${bounds.minLon},${bounds.maxLat},${bounds.maxLon});" +
-                    "out geom;"
+                if (spanDeg > 1.0) {
+                    val majorRegex = "^(motorway|trunk|primary|secondary)(_link)?$"
+                    "[out:json][timeout:$timeoutSec];" +
+                        "way[\"highway\"~\"$majorRegex\"][\"maxspeed\"]$bbox;" +
+                        "out geom qt;"
+                } else {
+                    val arterialRegex = "^(motorway|trunk|primary|secondary|tertiary)(_link)?$"
+                    "[out:json][timeout:$timeoutSec];(" +
+                        "way[\"highway\"][\"maxspeed\"]$bbox;" +
+                        "way[\"highway\"~\"$arterialRegex\"]$bbox;" +
+                        ");out geom qt;"
+                }
             val body = FormBody.Builder().add("data", query).build()
             for ((index, url) in OVERPASS_INTERPRETER_URLS.withIndex()) {
                 if (index > 0) delay(1_000L)
@@ -252,6 +257,10 @@ internal class OfflineSpeedLimitStore(
                             return@use
                         }
                         val raw = response.body.string()
+                        if (raw.length > MAX_OVERPASS_JSON_CHARS) {
+                            Log.w(TAG, "Overpass payload too large (${raw.length} chars), skipping ($url)")
+                            return@use
+                        }
                         val segments = parseOverpassSegments(raw)
                         if (segments.isEmpty()) return@use
                         val safeKey = sanitizeRegionKey(regionKey)
@@ -268,6 +277,8 @@ internal class OfflineSpeedLimitStore(
                     }
                 } catch (e: CancellationException) {
                     throw e
+                } catch (err: OutOfMemoryError) {
+                    Log.e(TAG, "Overpass parse OOM ($url): ${err.message}")
                 } catch (err: Exception) {
                     Log.w(TAG, "Overpass refresh failed ($url): ${err.message}")
                 }

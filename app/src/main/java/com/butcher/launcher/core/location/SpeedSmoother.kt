@@ -2,8 +2,8 @@ package com.butcher.launcher.core.location
 
 private const val STOP_ENTER_MPS = 0.65f
 private const val STOP_EXIT_MPS = 1.15f
-private const val ACCEL_ALPHA = 0.92f
-private const val DECEL_ALPHA = 0.80f
+private const val ACCEL_ALPHA = 0.62f
+private const val DECEL_ALPHA = 0.58f
 private const val MAX_PLAUSIBLE_MPS = 115f
 
 /**

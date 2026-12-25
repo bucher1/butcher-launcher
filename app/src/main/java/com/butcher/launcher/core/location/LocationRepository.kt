@@ -37,8 +37,9 @@ private const val KEY_TIME = "time"
 private const val CACHED_PROVIDER = "cached"
 private const val PERSIST_THROTTLE_NANOS = 15_000_000_000L
 private const val GPS_PREFERENCE_WINDOW_NANOS = 30_000_000_000L
-private const val MAX_NETWORK_ACCURACY_METERS = 80f
+private const val MAX_NETWORK_ACCURACY_METERS = 35f
 private const val MAX_GPS_ACCURACY_METERS = 45f
+private const val WARMUP_GPS_ACCURACY_METERS = 120f
 private const val DEGRADED_ACCURACY_METERS = 18f
 private const val GARAGE_DRIFT_SPEED_MPS = 2.4f
 private const val MIN_STATIONARY_UNLOCK_METERS = 8f
@@ -125,7 +126,13 @@ internal class LocationRepository private constructor(
                 }
                 val prevFix = lastAcceptedLocation
                 if (fix.provider == LocationManager.GPS_PROVIDER) {
-                    if (prevFix != null && fix.hasAccuracy() && fix.accuracy > MAX_GPS_ACCURACY_METERS) {
+                    val hasRecentLiveGps =
+                        prevFix != null &&
+                            prevFix.provider != CACHED_PROVIDER &&
+                            lastGpsFixElapsedNanos != Long.MIN_VALUE &&
+                            nowNanos - lastGpsFixElapsedNanos in 0..GPS_PREFERENCE_WINDOW_NANOS
+                    val maxAcc = if (hasRecentLiveGps) MAX_GPS_ACCURACY_METERS else WARMUP_GPS_ACCURACY_METERS
+                    if (fix.hasAccuracy() && fix.accuracy > maxAcc) {
                         return@filter false
                     }
                     lastGpsFixElapsedNanos = nowNanos
@@ -204,17 +211,12 @@ internal class LocationRepository private constructor(
     private fun rawLocationFlow(): Flow<Location?> =
         callbackFlow {
             val manager = locationManager
-            val hasFine =
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                ) == PackageManager.PERMISSION_GRANTED
-            val hasCoarse =
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                ) == PackageManager.PERMISSION_GRANTED
-            if (manager == null || (!hasFine && !hasCoarse)) {
+            val hasPerm =
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                    PackageManager.PERMISSION_GRANTED ||
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                    PackageManager.PERMISSION_GRANTED
+            if (manager == null || !hasPerm) {
                 val persisted = readPersistedFix()
                 trySend(persisted)
                 awaitClose {}

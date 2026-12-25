@@ -41,7 +41,7 @@ internal data class ButcherThemeSpec(
 internal val LocalButcherDarkTheme = staticCompositionLocalOf { true }
 internal val LocalButcherThemeSpec = staticCompositionLocalOf { themeSpecFor(ThemePreset.OBSIDIAN_STEEL) }
 
-internal val GraphiteGlassDark = Color(0xFF232832)
+internal val GraphiteGlassDark = Color(0xFF1F2733)
 internal val GraphiteGlassLight = Color(0xFFF8FAFC)
 internal val GraphiteHairlineDark = Color(0x38FFFFFF)
 internal val GraphiteHairlineLight = Color(0x280F172A)
@@ -76,9 +76,17 @@ private val ObsidianSteelSpec =
         mapPalette =
             MapPalette(
                 useLightBase = false,
-                bgHex = "#12151A",
-                markerHex = "#E2E8F0",
-                buildingHex = "#2B3240",
+                bgHex = "#1A212B",
+                markerHex = "#F8FAFC",
+                buildingHex = "#2A3442",
+                accentBg = "#1A212B",
+                accentWater = "#13263A",
+                accentLand = "#1E2630",
+                accentRoadMajor = "#3F4B5B",
+                accentRoadMinor = "#2D3644",
+                accentRoadCasing = "#5A677A",
+                accentBuilding = "#27303D",
+                accentLabel = "#A9B6C8",
             ),
     )
 
@@ -152,7 +160,7 @@ private val CockpitAmberSpec =
                 markerHex = "#FFF7ED",
                 buildingHex = "#292E38",
                 accentBg = "#101215",
-                accentWater = "#0A0C0F",
+                accentWater = "#102338",
                 accentLand = "#15181C",
                 accentRoadMajor = "#C2722E",
                 accentRoadMinor = "#2B3038",
@@ -196,7 +204,7 @@ private val MidnightCobaltSpec =
                 markerHex = "#F8FAFC",
                 buildingHex = "#1E2B40",
                 accentBg = "#0A0F18",
-                accentWater = "#060A12",
+                accentWater = "#0E223B",
                 accentLand = "#0F1622",
                 accentRoadMajor = "#4B76A8",
                 accentRoadMinor = "#1D2A3B",
@@ -240,7 +248,7 @@ private val EmeraldCarbonSpec =
                 markerHex = "#F0FDF4",
                 buildingHex = "#25302B",
                 accentBg = "#101312",
-                accentWater = "#090C0B",
+                accentWater = "#0F2436",
                 accentLand = "#151F1A",
                 accentRoadMajor = "#2E9E74",
                 accentRoadMinor = "#252D29",
@@ -328,7 +336,7 @@ private val CrimsonTrackSpec =
                 markerHex = "#FAFAFA",
                 buildingHex = "#26262E",
                 accentBg = "#0C0C0E",
-                accentWater = "#08080A",
+                accentWater = "#102034",
                 accentLand = "#131316",
                 accentRoadMajor = "#B03238",
                 accentRoadMinor = "#292B30",

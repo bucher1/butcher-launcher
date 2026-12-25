@@ -56,7 +56,7 @@ private const val APPASSETS_ORIGIN = "https://$APPASSETS_HOST"
 private const val OSM_PAGE_URL = "$APPASSETS_ORIGIN/assets/web/index.html?backend=osm"
 private const val DARK_STYLE_URL = "$APPASSETS_ORIGIN/assets/map/standard-dark.json"
 private const val LIGHT_STYLE_URL = "$APPASSETS_ORIGIN/assets/map/standard-light.json"
-private const val MARKER_POS_PERCENT = 35f
+private const val MARKER_POS_PERCENT = 22f
 private const val BOTTOM_SAFE_FRACTION = 0.08f
 private const val MAX_FATAL_RELOADS = 2
 private val BROWSER_SCHEMES = setOf("http", "https")
@@ -319,13 +319,14 @@ internal fun ButcherMapView(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(72.dp)
+                    .height(132.dp)
                     .background(
                         Brush.verticalGradient(
                             colors =
                                 listOf(
-                                    Color(bgColorInt).copy(alpha = 0.78f),
-                                    Color(bgColorInt).copy(alpha = 0.28f),
+                                    Color(bgColorInt).copy(alpha = 0.88f),
+                                    Color(bgColorInt).copy(alpha = 0.54f),
+                                    Color(bgColorInt).copy(alpha = 0.18f),
                                     Color.Transparent,
                                 ),
                         ),

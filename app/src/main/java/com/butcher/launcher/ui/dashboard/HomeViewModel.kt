@@ -61,6 +61,7 @@ internal data class DashboardUiState(
     val hasLocationPermission: Boolean = false,
     val isDefaultHomeLauncher: Boolean = false,
     val displaySpeed: Int = 0,
+    val displaySpeedFloat: Float = 0f,
     val useMph: Boolean = false,
     val speedLimitDisplay: Int? = null,
     val weather: WeatherSnapshot? = null,
@@ -222,13 +223,28 @@ internal class HomeViewModel(
                 }.collect { fix ->
                     if (fix == null) return@collect
                     val nowElapsed = SystemClock.elapsedRealtime()
+                    val prevTelemetry = speedTelemetryState.value
                     val (displayFix, smoothedMps, limitKmh) =
                         withContext(Dispatchers.Default) {
                             val smoothed =
                                 if (fix.hasSpeed()) {
                                     speedSmoother.update(fix.speed)
                                 } else {
-                                    speedSmoother.update(0f)
+                                    val prevLoc = prevTelemetry.location
+                                    val dtNanos =
+                                        if (prevLoc != null &&
+                                            fix.elapsedRealtimeNanos > prevLoc.elapsedRealtimeNanos
+                                        ) {
+                                            fix.elapsedRealtimeNanos - prevLoc.elapsedRealtimeNanos
+                                        } else {
+                                            0L
+                                        }
+                                    if (prevLoc != null && dtNanos in 400_000_000L..4_000_000_000L) {
+                                        val derivedMps = prevLoc.distanceTo(fix) / (dtNanos / 1_000_000_000f)
+                                        speedSmoother.update(derivedMps)
+                                    } else {
+                                        prevTelemetry.smoothedMps
+                                    }
                                 }
                             val bearing = if (fix.hasBearing()) fix.bearing else null
                             val limit =
@@ -245,7 +261,7 @@ internal class HomeViewModel(
                             location = displayFix,
                             smoothedMps = smoothedMps,
                             rawSpeedLimitKmh = limitKmh,
-                            fixElapsedMs = if (fix.hasSpeed()) nowElapsed else 0L,
+                            fixElapsedMs = if (fix.hasSpeed()) nowElapsed else prevTelemetry.fixElapsedMs,
                         )
                     persistLastLocationIfMoved(displayFix)
                     val net = networkState.value
@@ -405,6 +421,7 @@ internal class HomeViewModel(
                 hasLocationPermission = status.hasLocPerm,
                 isDefaultHomeLauncher = status.isDefaultHome,
                 displaySpeed = mpsToDisplaySpeed(speedData.smoothedMps, useMph),
+                displaySpeedFloat = (speedData.smoothedMps * if (useMph) 2.236936f else 3.6f).coerceAtLeast(0f),
                 useMph = useMph,
                 speedLimitDisplay = rawLimitKmh?.let { kmhToDisplayLimit(it, useMph) },
                 weather = core.weather,

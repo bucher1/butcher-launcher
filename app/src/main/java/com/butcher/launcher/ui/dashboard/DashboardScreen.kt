@@ -3,6 +3,7 @@ package com.butcher.launcher.ui.dashboard
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -88,8 +88,6 @@ import com.butcher.launcher.core.map.OfflineMapTileCache
 import com.butcher.launcher.core.music.MusicState
 import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ButcherSettings
-import com.butcher.launcher.core.settings.MAX_WIDGET_SCALE
-import com.butcher.launcher.core.settings.MIN_WIDGET_SCALE
 import com.butcher.launcher.core.weather.WeatherForecastSummary
 import com.butcher.launcher.core.weather.WeatherSnapshot
 import com.butcher.launcher.ui.drawer.AppDrawerSheet
@@ -137,8 +135,11 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import kotlin.math.sin
 
 private const val MAP_CONTROLS_HIDE_MS = 6_000L
 
@@ -222,7 +223,7 @@ internal fun DashboardScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        val mapBottomSafe = 0.16f
+        val mapBottomSafe = 0.04f
         val mapLeftSafe = 0f
 
         // 1. Full-bleed center-locked 3D map — registered as the Haze frosted-glass backdrop source.
@@ -306,8 +307,22 @@ internal fun DashboardScreen(
                 }
             }
 
-            Box(modifier = Modifier.align(Alignment.BottomCenter)) {
-                MonolithBottomConsole(
+            Box(modifier = Modifier.align(Alignment.BottomStart)) {
+                ScaledWidget(scale = state.settings.effectiveScale(state.settings.speedometerScale)) {
+                    SplitSpeedometerCard(
+                        speedFloat = state.displaySpeedFloat,
+                        speedInt = state.displaySpeed,
+                        useMph = state.useMph,
+                        speedLimit = state.speedLimitDisplay,
+                        overspeedBufferUnits = state.settings.overspeedBufferUnits,
+                        hazeState = hazeState,
+                        onClick = { showTripStats = true },
+                    )
+                }
+            }
+
+            Box(modifier = Modifier.align(Alignment.BottomEnd)) {
+                SplitMediaDockCard(
                     state = state,
                     musicVisible = musicVisible,
                     hazeState = hazeState,
@@ -517,7 +532,133 @@ internal fun BorderlessTopStatus(
 }
 
 @Composable
-internal fun MonolithBottomConsole(
+internal fun SplitSpeedometerCard(
+    speedFloat: Float,
+    speedInt: Int,
+    useMph: Boolean,
+    speedLimit: Int?,
+    overspeedBufferUnits: Int,
+    hazeState: HazeState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val themeSpec = LocalButcherThemeSpec.current
+    val animatedSpeed by animateFloatAsState(
+        targetValue = speedFloat,
+        animationSpec = tween(durationMillis = 620, easing = LinearEasing),
+        label = "speedometer_radial_glide",
+    )
+    val shownSpeed = animatedSpeed.roundToInt().coerceAtLeast(0)
+    val exceeded =
+        speedLimit != null && overspeedBufferUnits > 0 && speedInt > speedLimit + overspeedBufferUnits
+    val activeColor = if (exceeded) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurface
+    val inactiveTickColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
+    val cardShape = RoundedCornerShape(22.dp)
+    val cardBg =
+        if (themeSpec.isDark) {
+            themeSpec.glassSurface.copy(alpha = 0.86f)
+        } else {
+            themeSpec.glassSurface.copy(alpha = 0.92f)
+        }
+    val borderColor = themeSpec.glassHairline.copy(alpha = 0.28f)
+    val gaugeCeiling =
+        if (useMph) {
+            maxOf(100f, (speedLimit?.toFloat() ?: 80f) * 1.4f)
+        } else {
+            maxOf(160f, (speedLimit?.toFloat() ?: 120f) * 1.4f)
+        }
+    val progressFraction = (animatedSpeed / gaugeCeiling).coerceIn(0f, 1f)
+
+    Row(
+        modifier =
+            modifier
+                .butcherGlass(shape = cardShape, hazeState = hazeState)
+                .background(cardBg, cardShape)
+                .border(width = 1.dp, color = borderColor, shape = cardShape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(width = 160.dp, height = 140.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val cy = size.height * 0.56f
+                val outerR = minOf(size.width, size.height) * 0.48f
+                val totalTicks = 56
+                val startDeg = 142f
+                val sweepDeg = 256f
+                val activeTickCount = (progressFraction * totalTicks).roundToInt()
+
+                for (i in 0..totalTicks) {
+                    val frac = i.toFloat() / totalTicks.toFloat()
+                    val rad = (startDeg + frac * sweepDeg) * PI / 180.0
+                    val cosA = cos(rad).toFloat()
+                    val sinA = sin(rad).toFloat()
+                    val isMajor = i % 7 == 0
+                    val tickLen = if (isMajor) 10.dp.toPx() else 6.5.dp.toPx()
+                    val innerR = outerR - tickLen
+                    val isLit = i <= activeTickCount && animatedSpeed > 0.4f
+                    drawLine(
+                        color = if (isLit) activeColor else inactiveTickColor,
+                        start = Offset(cx + innerR * cosA, cy + innerR * sinA),
+                        end = Offset(cx + outerR * cosA, cy + outerR * sinA),
+                        strokeWidth = if (isMajor) 2.2.dp.toPx() else 1.4.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+
+                // Active radial needle tick at exact interpolated speed
+                val needleRad = (startDeg + progressFraction * sweepDeg) * PI / 180.0
+                val nCos = cos(needleRad).toFloat()
+                val nSin = sin(needleRad).toFloat()
+                val needleOuter = outerR + 3.dp.toPx()
+                val needleInner = outerR - 18.dp.toPx()
+                drawLine(
+                    color = activeColor,
+                    start = Offset(cx + needleInner * nCos, cy + needleInner * nSin),
+                    end = Offset(cx + needleOuter * nCos, cy + needleOuter * nSin),
+                    strokeWidth = 2.6.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(top = 18.dp),
+            ) {
+                Text(
+                    text = shownSpeed.toString(),
+                    style =
+                        TextStyle(
+                            fontSize = 46.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-1.4).sp,
+                            fontFeatureSettings = "tnum",
+                            color = activeColor,
+                        ),
+                )
+                Text(
+                    text = stringResource(if (useMph) R.string.unit_mph else R.string.unit_kmh).uppercase(Locale.US),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 1.0.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        if (speedLimit != null) {
+            SpeedLimitBadge(speedLimit = speedLimit, size = 56.dp)
+        }
+    }
+}
+
+@Composable
+internal fun SplitMediaDockCard(
     state: DashboardUiState,
     musicVisible: Boolean,
     hazeState: HazeState,
@@ -538,39 +679,42 @@ internal fun MonolithBottomConsole(
     val showMusic =
         !state.music.hasListenerPermission || (state.music.hasActiveSession && musicVisible)
     val showTrip = !showMusic && state.settings.showTripWhenIdle
-    val showLeftZone = showMusic || showTrip
+    val showTopPanel = showMusic || showTrip
 
-    val consoleShape = RoundedCornerShape(20.dp)
-    val consoleSurface =
+    val cardShape = RoundedCornerShape(22.dp)
+    val innerShape = RoundedCornerShape(14.dp)
+    val cardBg =
         if (themeSpec.isDark) {
-            themeSpec.colorScheme.surface.copy(alpha = 0.93f)
+            themeSpec.glassSurface.copy(alpha = 0.86f)
         } else {
-            themeSpec.colorScheme.surface.copy(alpha = 0.95f)
+            themeSpec.glassSurface.copy(alpha = 0.92f)
         }
-    val subtleBorder = themeSpec.glassHairline.copy(alpha = 0.24f)
+    val innerBg = MaterialTheme.colorScheme.onSurface.copy(alpha = if (themeSpec.isDark) 0.055f else 0.05f)
+    val borderColor = themeSpec.glassHairline.copy(alpha = 0.28f)
+    val innerBorder = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
 
-    val overallScale = state.settings.overallUiScale
-    val consoleMinHeight = (88f * overallScale).coerceIn(72f, 138f).dp
-    val dividerHeight = (46f * overallScale).coerceIn(36f, 70f).dp
-
-    Row(
+    Column(
         modifier =
             modifier
                 .wrapContentWidth()
-                .widthIn(max = 1140.dp)
                 .animateContentSize(animationSpec = tween(durationMillis = 240, easing = LinearOutSlowInEasing))
-                .heightIn(min = consoleMinHeight)
-                .clip(consoleShape)
-                .background(consoleSurface)
-                .border(width = 1.dp, color = subtleBorder, shape = consoleShape)
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                .butcherGlass(shape = cardShape, hazeState = hazeState)
+                .background(cardBg, cardShape)
+                .border(width = 1.dp, color = borderColor, shape = cardShape)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (showLeftZone) {
+        if (showTopPanel) {
             Box(
-                modifier = if (showMusic) Modifier.width(292.dp) else Modifier.wrapContentWidth(),
+                modifier =
+                    Modifier
+                        .width(316.dp)
+                        .clip(innerShape)
+                        .background(innerBg)
+                        .border(width = 1.dp, color = innerBorder, shape = innerShape)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
@@ -595,8 +739,8 @@ internal fun MonolithBottomConsole(
             Box(
                 modifier =
                     Modifier
-                        .width(1.dp)
-                        .height(dividerHeight)
+                        .width(304.dp)
+                        .height(1.dp)
                         .background(dividerColor),
             )
         }
@@ -611,124 +755,11 @@ internal fun MonolithBottomConsole(
                 onReorderDock = onReorderDock,
                 onOpenDrawer = onOpenDrawer,
                 onOpenSettings = onOpenSettings,
-                slotSize = 50.dp,
-                iconSize = 26.dp,
+                slotSize = 48.dp,
+                iconSize = 25.dp,
                 spacing = 10.dp,
                 withGlassContainer = false,
             )
-        }
-
-        Box(
-            modifier =
-                Modifier
-                    .width(1.dp)
-                    .height(dividerHeight)
-                    .background(dividerColor),
-        )
-
-        Box(
-            modifier = Modifier.wrapContentWidth(),
-            contentAlignment = Alignment.Center,
-        ) {
-            ScaledWidget(scale = state.settings.effectiveScale(state.settings.speedometerScale)) {
-                ConsoleSpeedCluster(
-                    speed = state.displaySpeed,
-                    useMph = state.useMph,
-                    speedLimit = state.speedLimitDisplay,
-                    overspeedBufferUnits = state.settings.overspeedBufferUnits,
-                    onClick = onTripClick,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ConsoleSpeedCluster(
-    speed: Int,
-    useMph: Boolean,
-    speedLimit: Int?,
-    overspeedBufferUnits: Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val themeSpec = LocalButcherThemeSpec.current
-    val animatedSpeed by animateFloatAsState(
-        targetValue = speed.toFloat(),
-        animationSpec = tween(durationMillis = 110, easing = LinearOutSlowInEasing),
-        label = "speedometer_interp",
-    )
-    val shownSpeed = animatedSpeed.roundToInt().coerceAtLeast(0)
-    val exceeded =
-        speedLimit != null && overspeedBufferUnits > 0 && speed > speedLimit + overspeedBufferUnits
-    val speedColor = if (exceeded) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurface
-    val barFillColor = if (exceeded) Color(0xFFEF4444) else themeSpec.accent
-    val barTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
-    val referenceCeiling = (speedLimit?.toFloat() ?: 120f).coerceAtLeast(30f)
-    val barFraction = (animatedSpeed / referenceCeiling).coerceIn(0f, 1f)
-
-    Row(
-        modifier =
-            modifier
-                .wrapContentWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-        Column(
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = shownSpeed.toString(),
-                    style =
-                        TextStyle(
-                            fontSize = 50.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-1.4).sp,
-                            fontFeatureSettings = "tnum",
-                            color = speedColor,
-                        ),
-                )
-                Text(
-                    text = stringResource(if (useMph) R.string.unit_mph else R.string.unit_kmh).uppercase(Locale.US),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.8.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 9.dp),
-                )
-            }
-            Canvas(modifier = Modifier.width(126.dp).height(5.dp)) {
-                val centerY = size.height / 2f
-                val strokePx = 4.dp.toPx()
-                drawLine(
-                    color = barTrackColor,
-                    start = Offset(0f, centerY),
-                    end = Offset(size.width, centerY),
-                    strokeWidth = strokePx,
-                    cap = StrokeCap.Round,
-                )
-                if (barFraction > 0.01f) {
-                    drawLine(
-                        color = barFillColor,
-                        start = Offset(0f, centerY),
-                        end = Offset(size.width * barFraction, centerY),
-                        strokeWidth = strokePx,
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
-        }
-
-        if (speedLimit != null) {
-            SpeedLimitBadge(speedLimit = speedLimit, size = 52.dp)
         }
     }
 }

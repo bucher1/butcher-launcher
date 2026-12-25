@@ -77,54 +77,23 @@
                 align-items: center;
                 justify-content: center;
             }
-            @keyframes marker-glow-breathe {
-                0%,
-                100% {
-                    transform: scale(0.96);
-                    opacity: 0.84;
-                }
-                50% {
-                    transform: scale(1.04);
-                    opacity: 1;
-                }
-            }
             .self-marker svg {
                 display: block;
                 position: relative;
                 z-index: 2;
                 overflow: visible;
-                filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.72))
-                    drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+                filter: drop-shadow(0 0 11px rgba(248, 252, 255, 0.56))
+                    drop-shadow(0 0 4px rgba(255, 255, 255, 0.42))
+                    drop-shadow(0 6px 8px rgba(0, 0, 0, 0.68));
             }
             .self-marker .halo-ring {
-                position: absolute;
-                left: 50%;
-                top: 50%;
-                width: 136px;
-                height: 136px;
-                margin: -68px 0 0 -68px;
-                border-radius: 50%;
-                border: none;
-                background: radial-gradient(
-                    circle at 50% 52%,
-                    rgba(235, 244, 255, 0.44) 0%,
-                    rgba(210, 228, 248, 0.24) 24%,
-                    rgba(186, 212, 238, 0.1) 48%,
-                    rgba(165, 195, 225, 0.03) 70%,
-                    rgba(165, 195, 225, 0) 100%
-                );
-                z-index: 1;
-                pointer-events: none;
-                animation: marker-glow-breathe 3.4s ease-in-out infinite;
+                display: none;
             }
             /* Position lost (a tunnel): grey the chevron whatever its colour.
          The backend modules toggle .stale from the shared staleness ticker
          (chevron.ts). */
             .self-marker.stale svg {
                 filter: grayscale(1) opacity(0.65) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.45));
-            }
-            .self-marker.stale .halo-ring {
-                display: none;
             }
             /* Style-swap cross-fade (OSM backend only): a frozen capture of the
          outgoing style pinned over the map, faded out once the incoming
@@ -150,8 +119,8 @@
             <!-- Decorative self-location chevron; the host UI owns the accessible name. -->
             <span class="halo-ring"></span>
             <svg
-                width="54"
-                height="54"
+                width="52"
+                height="52"
                 viewBox="0 0 64 64"
                 xmlns="http://www.w3.org/2000/svg"
                 aria-hidden="true"

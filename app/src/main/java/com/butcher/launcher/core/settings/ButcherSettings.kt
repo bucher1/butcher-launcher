@@ -85,7 +85,7 @@ internal data class ButcherSettings(
     val show3dBuildings: Boolean = true,
     val northUp: Boolean = false,
     val mapZoom: Float = 16.5f,
-    val mapTiltDeg: Float = 52f,
+    val mapTiltDeg: Float = 58f,
     val musicAutoHideWhenIdle: Boolean = false,
     val musicAutoHideSeconds: Int = 0,
     val showTripWhenIdle: Boolean = true,
