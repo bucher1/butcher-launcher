@@ -2,9 +2,7 @@ package com.butcher.launcher.ui.dashboard
 
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -29,7 +27,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -542,7 +539,6 @@ internal fun SplitSpeedometerCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val themeSpec = LocalButcherThemeSpec.current
     val animatedSpeed by animateFloatAsState(
         targetValue = speedFloat,
         animationSpec = tween(durationMillis = 620, easing = LinearEasing),
@@ -552,15 +548,8 @@ internal fun SplitSpeedometerCard(
     val exceeded =
         speedLimit != null && overspeedBufferUnits > 0 && speedInt > speedLimit + overspeedBufferUnits
     val activeColor = if (exceeded) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurface
-    val inactiveTickColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
-    val cardShape = RoundedCornerShape(22.dp)
-    val cardBg =
-        if (themeSpec.isDark) {
-            themeSpec.glassSurface.copy(alpha = 0.86f)
-        } else {
-            themeSpec.glassSurface.copy(alpha = 0.92f)
-        }
-    val borderColor = themeSpec.glassHairline.copy(alpha = 0.28f)
+    val inactiveTickColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f)
+    val cardShape = RoundedCornerShape(18.dp)
     val gaugeCeiling =
         if (useMph) {
             maxOf(100f, (speedLimit?.toFloat() ?: 80f) * 1.4f)
@@ -568,29 +557,30 @@ internal fun SplitSpeedometerCard(
             maxOf(160f, (speedLimit?.toFloat() ?: 120f) * 1.4f)
         }
     val progressFraction = (animatedSpeed / gaugeCeiling).coerceIn(0f, 1f)
+    val isMoving = animatedSpeed >= 0.5f
 
     Row(
         modifier =
             modifier
+                .widthIn(min = if (speedLimit != null) 292.dp else 224.dp)
+                .height(160.dp)
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
-                .background(cardBg, cardShape)
-                .border(width = 1.dp, color = borderColor, shape = cardShape)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 22.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
     ) {
         Box(
-            modifier = Modifier.size(width = 160.dp, height = 140.dp),
+            modifier = Modifier.size(width = 184.dp, height = 140.dp),
             contentAlignment = Alignment.Center,
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val cx = size.width / 2f
                 val cy = size.height * 0.56f
-                val outerR = minOf(size.width, size.height) * 0.48f
-                val totalTicks = 56
-                val startDeg = 142f
-                val sweepDeg = 256f
+                val outerR = minOf(size.width, size.height) * 0.485f
+                val totalTicks = 60
+                val startDeg = 144f
+                val sweepDeg = 252f
                 val activeTickCount = (progressFraction * totalTicks).roundToInt()
 
                 for (i in 0..totalTicks) {
@@ -598,61 +588,71 @@ internal fun SplitSpeedometerCard(
                     val rad = (startDeg + frac * sweepDeg) * PI / 180.0
                     val cosA = cos(rad).toFloat()
                     val sinA = sin(rad).toFloat()
-                    val isMajor = i % 7 == 0
-                    val tickLen = if (isMajor) 10.dp.toPx() else 6.5.dp.toPx()
+                    val isMajor = i % 10 == 0
+                    val tickLen = if (isMajor) 11.5.dp.toPx() else 8.5.dp.toPx()
                     val innerR = outerR - tickLen
-                    val isLit = i <= activeTickCount && animatedSpeed > 0.4f
+                    val isLit = isMoving && i <= activeTickCount
                     drawLine(
                         color = if (isLit) activeColor else inactiveTickColor,
                         start = Offset(cx + innerR * cosA, cy + innerR * sinA),
                         end = Offset(cx + outerR * cosA, cy + outerR * sinA),
-                        strokeWidth = if (isMajor) 2.2.dp.toPx() else 1.4.dp.toPx(),
+                        strokeWidth = if (isLit) 1.75.dp.toPx() else 1.35.dp.toPx(),
                         cap = StrokeCap.Round,
                     )
                 }
 
-                // Active radial needle tick at exact interpolated speed
+                // Crisp radial pointer at interpolated speed (cleanly tucked at 0)
                 val needleRad = (startDeg + progressFraction * sweepDeg) * PI / 180.0
                 val nCos = cos(needleRad).toFloat()
                 val nSin = sin(needleRad).toFloat()
-                val needleOuter = outerR + 3.dp.toPx()
-                val needleInner = outerR - 18.dp.toPx()
+                val needleOuter = outerR + (if (isMoving) 6.dp else 2.dp).toPx()
+                val needleInner = outerR - (if (isMoving) 18.dp else 10.dp).toPx()
+                if (isMoving) {
+                    drawLine(
+                        color = activeColor.copy(alpha = 0.24f),
+                        start = Offset(cx + needleInner * nCos, cy + needleInner * nSin),
+                        end = Offset(cx + needleOuter * nCos, cy + needleOuter * nSin),
+                        strokeWidth = 6.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
                 drawLine(
-                    color = activeColor,
+                    color = if (isMoving) activeColor else activeColor.copy(alpha = 0.65f),
                     start = Offset(cx + needleInner * nCos, cy + needleInner * nSin),
                     end = Offset(cx + needleOuter * nCos, cy + needleOuter * nSin),
-                    strokeWidth = 2.6.dp.toPx(),
+                    strokeWidth = (if (isMoving) 2.4.dp else 1.8.dp).toPx(),
                     cap = StrokeCap.Round,
                 )
             }
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(top = 18.dp),
+                modifier = Modifier.padding(top = 14.dp),
             ) {
                 Text(
                     text = shownSpeed.toString(),
                     style =
                         TextStyle(
-                            fontSize = 46.sp,
+                            fontSize = 58.sp,
+                            lineHeight = 58.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = (-1.4).sp,
+                            letterSpacing = (-1.8).sp,
                             fontFeatureSettings = "tnum",
                             color = activeColor,
                         ),
                 )
                 Text(
                     text = stringResource(if (useMph) R.string.unit_mph else R.string.unit_kmh).uppercase(Locale.US),
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
-                    letterSpacing = 1.0.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    letterSpacing = 1.4.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
                 )
             }
         }
 
         if (speedLimit != null) {
-            SpeedLimitBadge(speedLimit = speedLimit, size = 56.dp)
+            SpeedLimitBadge(speedLimit = speedLimit, size = 58.dp)
         }
     }
 }
@@ -679,46 +679,41 @@ internal fun SplitMediaDockCard(
     val showMusic =
         !state.music.hasListenerPermission || (state.music.hasActiveSession && musicVisible)
     val showTrip = !showMusic && state.settings.showTripWhenIdle
-    val showTopPanel = showMusic || showTrip
 
-    val cardShape = RoundedCornerShape(22.dp)
-    val innerShape = RoundedCornerShape(14.dp)
-    val cardBg =
+    val cardShape = RoundedCornerShape(18.dp)
+    val innerShape = RoundedCornerShape(12.dp)
+    val innerBg =
         if (themeSpec.isDark) {
-            themeSpec.glassSurface.copy(alpha = 0.86f)
+            Color.White.copy(alpha = 0.065f)
         } else {
-            themeSpec.glassSurface.copy(alpha = 0.92f)
+            Color.White.copy(alpha = 0.45f)
         }
-    val innerBg = MaterialTheme.colorScheme.onSurface.copy(alpha = if (themeSpec.isDark) 0.055f else 0.05f)
-    val borderColor = themeSpec.glassHairline.copy(alpha = 0.28f)
-    val innerBorder = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+    val innerBorder = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f)
 
     Column(
         modifier =
             modifier
-                .wrapContentWidth()
-                .animateContentSize(animationSpec = tween(durationMillis = 240, easing = LinearOutSlowInEasing))
+                .width(336.dp)
+                .height(160.dp)
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
-                .background(cardBg, cardShape)
-                .border(width = 1.dp, color = borderColor, shape = cardShape)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 11.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        if (showTopPanel) {
-            Box(
-                modifier =
-                    Modifier
-                        .width(316.dp)
-                        .clip(innerShape)
-                        .background(innerBg)
-                        .border(width = 1.dp, color = innerBorder, shape = innerShape)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
-                    if (showMusic) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(84.dp)
+                    .clip(innerShape)
+                    .background(innerBg)
+                    .border(width = 0.8.dp, color = innerBorder, shape = innerShape)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
+                when {
+                    showMusic -> {
                         ConsoleMusicSection(
                             music = state.music,
                             onPlayPause = onMusicPlayPause,
@@ -727,22 +722,21 @@ internal fun SplitMediaDockCard(
                             onSeek = onMusicSeek,
                             onOpenMediaAccess = onOpenMediaAccess,
                         )
-                    } else {
+                    }
+
+                    showTrip -> {
                         ConsoleTripStatsSection(
                             tripStats = state.tripStats,
                             useMph = state.useMph,
                             onClick = onTripClick,
                         )
                     }
+
+                    else -> {
+                        ConsoleIdleMediaPlaceholder(onClick = onTripClick)
+                    }
                 }
             }
-            Box(
-                modifier =
-                    Modifier
-                        .width(304.dp)
-                        .height(1.dp)
-                        .background(dividerColor),
-            )
         }
 
         ScaledWidget(scale = state.settings.effectiveScale(state.settings.dockScale)) {
@@ -755,10 +749,61 @@ internal fun SplitMediaDockCard(
                 onReorderDock = onReorderDock,
                 onOpenDrawer = onOpenDrawer,
                 onOpenSettings = onOpenSettings,
-                slotSize = 48.dp,
-                iconSize = 25.dp,
-                spacing = 10.dp,
+                fillWidth = true,
+                slotSize = 46.dp,
+                iconSize = 24.dp,
+                spacing = 8.dp,
                 withGlassContainer = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConsoleIdleMediaPlaceholder(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Lucide.Music,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "No media playing",
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "Tap for trip stats",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Normal,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -800,12 +845,12 @@ private fun ConsoleTripStatsSection(
     Row(
         modifier =
             modifier
-                .wrapContentWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
                 .clickable(onClick = onClick)
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         ConsoleTripMetric(value = distanceText, label = "DISTANCE")
         ConsoleTripMetric(value = timeText, label = "TIME")
@@ -915,27 +960,30 @@ private fun ConsoleMusicSection(
             Image(
                 bitmap = artworkBitmap,
                 contentDescription = music.title,
-                modifier = Modifier.size(50.dp).clip(RoundedCornerShape(8.dp)),
+                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(9.dp)),
             )
         } else {
             Box(
                 modifier =
                     Modifier
-                        .size(50.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)),
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Lucide.Music,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }
 
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -956,24 +1004,24 @@ private fun ConsoleMusicSection(
                     if (music.artist.isNotBlank()) {
                         Text(
                             text = music.artist,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.66f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onPrev, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = onPrev, modifier = Modifier.size(30.dp)) {
                         Icon(
                             imageVector = Lucide.SkipBack,
                             contentDescription = "Previous",
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                             modifier = Modifier.size(16.dp),
                         )
                     }
-                    IconButton(onClick = onPlayPause, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onPlayPause, modifier = Modifier.size(32.dp)) {
                         Icon(
                             imageVector = if (music.isPlaying) Lucide.Pause else Lucide.Play,
                             contentDescription = if (music.isPlaying) "Pause" else "Play",
@@ -981,59 +1029,49 @@ private fun ConsoleMusicSection(
                             modifier = Modifier.size(18.dp),
                         )
                     }
-                    IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = onNext, modifier = Modifier.size(30.dp)) {
                         Icon(
                             imageVector = Lucide.SkipForward,
                             contentDescription = "Next",
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                             modifier = Modifier.size(16.dp),
                         )
                     }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = formatSongTime(displayPosMs),
-                    style =
-                        TextStyle(
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFeatureSettings = "tnum",
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                        ),
-                )
-                SlimProgressTrack(
-                    progress = displayProgress,
-                    activeColor = themeSpec.accent,
-                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f),
-                    seekEnabled = hasDuration,
-                    isScrubbing = scrubFraction != null,
-                    onScrubChange = { frac -> scrubFraction = frac },
-                    onScrubCommit = { frac ->
-                        scrubFraction = null
-                        if (hasDuration) {
-                            onSeek((frac * music.durationMs).roundToLong())
-                        }
-                    },
-                    onScrubCancel = { scrubFraction = null },
-                    modifier = Modifier.weight(1f).height(20.dp),
-                )
-                Text(
-                    text = if (hasDuration) formatSongTime(music.durationMs) else "LIVE",
-                    style =
-                        TextStyle(
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFeatureSettings = "tnum",
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                        ),
-                )
-            }
+            SlimProgressTrack(
+                progress = displayProgress,
+                activeColor = themeSpec.accent,
+                trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
+                seekEnabled = hasDuration,
+                isScrubbing = scrubFraction != null,
+                onScrubChange = { frac -> scrubFraction = frac },
+                onScrubCommit = { frac ->
+                    scrubFraction = null
+                    if (hasDuration) {
+                        onSeek((frac * music.durationMs).roundToLong())
+                    }
+                },
+                onScrubCancel = { scrubFraction = null },
+                modifier = Modifier.fillMaxWidth().height(12.dp),
+            )
+            val timeSummary =
+                if (hasDuration) {
+                    "${formatSongTime(displayPosMs)} / ${formatSongTime(music.durationMs)}"
+                } else {
+                    "${formatSongTime(displayPosMs)} / LIVE"
+                }
+            Text(
+                text = timeSummary,
+                style =
+                    TextStyle(
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Normal,
+                        fontFeatureSettings = "tnum",
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
+                    ),
+            )
         }
     }
 }
@@ -1116,11 +1154,13 @@ internal fun SlimProgressTrack(
                 strokeWidth = strokePx,
                 cap = StrokeCap.Round,
             )
-            drawCircle(
-                color = activeColor,
-                radius = thumbRadius,
-                center = Offset(fillEndX, centerY),
-            )
+            if (isScrubbing) {
+                drawCircle(
+                    color = activeColor,
+                    radius = thumbRadius,
+                    center = Offset(fillEndX, centerY),
+                )
+            }
         }
     }
 }
@@ -1139,7 +1179,7 @@ internal fun GraphiteMapControls(
     Column(
         modifier =
             modifier
-                .butcherGlass(shape = RoundedCornerShape(8.dp), hazeState = hazeState)
+                .butcherGlass(shape = RoundedCornerShape(14.dp), hazeState = hazeState)
                 .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

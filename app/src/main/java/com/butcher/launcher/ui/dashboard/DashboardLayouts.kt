@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
@@ -333,7 +334,7 @@ private fun UnifiedDockItemIcon(
     monochromeIcons: Boolean,
     iconSize: Dp = 24.dp,
 ) {
-    val iconTint = MaterialTheme.colorScheme.onSurface
+    val iconTint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
     when (item) {
         DockItem.Drawer -> {
             Icon(
@@ -431,9 +432,14 @@ internal fun SpeedLimitBadge(
         modifier =
             modifier
                 .size(size)
-                .clip(CircleShape)
+                .shadow(
+                    elevation = 6.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.45f),
+                    spotColor = Color.Black.copy(alpha = 0.55f),
+                ).clip(CircleShape)
                 .background(Color.White)
-                .border(3.2.dp, Color(0xFFDC2626), CircleShape),
+                .border(4.2.dp, Color(0xFFD92D20), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -441,7 +447,7 @@ internal fun SpeedLimitBadge(
             style =
                 TextStyle(
                     fontSize = (size.value * 0.38f).sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum",
                 ),
             color = Color(0xFF111827),

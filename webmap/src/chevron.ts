@@ -109,8 +109,8 @@ export function geoMarkerElement(chevron: ChevronHandles): HTMLElement {
     if (!(el instanceof HTMLElement)) throw new Error("the chevron clone is not an HTMLElement");
     // Strip the id: only one #self-marker may exist in the document.
     el.removeAttribute("id");
-    el.style.width = "52px";
-    el.style.height = "52px";
+    el.style.width = "58px";
+    el.style.height = "58px";
     el.style.position = "";
     el.style.left = "";
     el.style.top = "";

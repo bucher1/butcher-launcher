@@ -73,7 +73,7 @@ const BUILDINGS_LAYER_ID = "butcher-3d-buildings";
 
 // Subdued, see-through buildings: the extrusion must never outshout the roads
 // (the car-nav priority), so it renders semi-transparent in its theme colour.
-export const BUILDING_EXTRUSION_OPACITY = 0.5;
+export const BUILDING_EXTRUSION_OPACITY = 0.74;
 
 // DEM = Mapterhorn (free, no key); the provider's required credit is shown by
 // the host's Compose attribution overlay when terrain is active. The host's

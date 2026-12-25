@@ -41,9 +41,9 @@ internal data class ButcherThemeSpec(
 internal val LocalButcherDarkTheme = staticCompositionLocalOf { true }
 internal val LocalButcherThemeSpec = staticCompositionLocalOf { themeSpecFor(ThemePreset.OBSIDIAN_STEEL) }
 
-internal val GraphiteGlassDark = Color(0xFF1F2733)
+internal val GraphiteGlassDark = Color(0xFF202834)
 internal val GraphiteGlassLight = Color(0xFFF8FAFC)
-internal val GraphiteHairlineDark = Color(0x38FFFFFF)
+internal val GraphiteHairlineDark = Color(0x22FFFFFF)
 internal val GraphiteHairlineLight = Color(0x280F172A)
 
 private val ObsidianSteelSpec =
@@ -76,17 +76,17 @@ private val ObsidianSteelSpec =
         mapPalette =
             MapPalette(
                 useLightBase = false,
-                bgHex = "#1A212B",
+                bgHex = "#18202A",
                 markerHex = "#F8FAFC",
-                buildingHex = "#2A3442",
-                accentBg = "#1A212B",
-                accentWater = "#13263A",
-                accentLand = "#1E2630",
-                accentRoadMajor = "#3F4B5B",
-                accentRoadMinor = "#2D3644",
-                accentRoadCasing = "#5A677A",
-                accentBuilding = "#27303D",
-                accentLabel = "#A9B6C8",
+                buildingHex = "#2D3848",
+                accentBg = "#18202A",
+                accentWater = "#142E4A",
+                accentLand = "#1D2530",
+                accentRoadMajor = "#424F60",
+                accentRoadMinor = "#2A3442",
+                accentRoadCasing = "#627185",
+                accentBuilding = "#2B3646",
+                accentLabel = "#9AA8BC",
             ),
     )
 

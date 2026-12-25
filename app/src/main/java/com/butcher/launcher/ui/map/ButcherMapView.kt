@@ -319,14 +319,14 @@ internal fun ButcherMapView(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(132.dp)
+                    .height(160.dp)
                     .background(
                         Brush.verticalGradient(
                             colors =
                                 listOf(
-                                    Color(bgColorInt).copy(alpha = 0.88f),
-                                    Color(bgColorInt).copy(alpha = 0.54f),
-                                    Color(bgColorInt).copy(alpha = 0.18f),
+                                    Color(bgColorInt).copy(alpha = 0.92f),
+                                    Color(bgColorInt).copy(alpha = 0.58f),
+                                    Color(bgColorInt).copy(alpha = 0.20f),
                                     Color.Transparent,
                                 ),
                         ),
