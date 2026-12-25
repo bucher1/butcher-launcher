@@ -1,11 +1,12 @@
 package com.butcher.launcher.ui.dashboard
 
 import android.os.SystemClock
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -137,6 +138,8 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
 
+private const val MAP_CONTROLS_HIDE_MS = 6_000L
+
 @Composable
 internal fun DashboardScreen(
     state: DashboardUiState,
@@ -175,6 +178,18 @@ internal fun DashboardScreen(
     var showTripStats by remember { mutableStateOf(false) }
     var isFollowing by remember { mutableStateOf(true) }
     var recenterNonce by remember { mutableIntStateOf(0) }
+    var mapTouchNonce by remember { mutableIntStateOf(0) }
+    var showMapControls by remember { mutableStateOf(false) }
+
+    LaunchedEffect(mapTouchNonce, isFollowing) {
+        if (mapTouchNonce > 0 || !isFollowing) {
+            showMapControls = true
+            if (isFollowing) {
+                delay(MAP_CONTROLS_HIDE_MS)
+                showMapControls = false
+            }
+        }
+    }
 
     val camera =
         MapCameraParams(
@@ -215,7 +230,7 @@ internal fun DashboardScreen(
             tileCache = tileCache,
             online = state.online,
             recenterNonce = recenterNonce,
-            onMapTouch = {},
+            onMapTouch = { mapTouchNonce++ },
             onFollowChange = { following -> isFollowing = following },
             bottomSafeFraction = mapBottomSafe,
             leftSafeFraction = mapLeftSafe,
@@ -272,7 +287,12 @@ internal fun DashboardScreen(
                 }
             }
 
-            Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+            AnimatedVisibility(
+                visible = showMapControls || !isFollowing,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) {
                 ScaledWidget(scale = state.settings.effectiveScale(state.settings.mapControlsScale)) {
                     GraphiteMapControls(
                         isFollowing = isFollowing,
@@ -537,7 +557,7 @@ internal fun SplitSpeedometerCard(
         speedLimit != null && overspeedBufferUnits > 0 && speedInt > speedLimit + overspeedBufferUnits
     val activeColor = if (exceeded) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurface
     val inactiveTickColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f)
-    val cardShape = RoundedCornerShape(18.dp)
+    val cardShape = RoundedCornerShape(16.dp)
     val gaugeCeiling =
         if (useMph) {
             maxOf(100f, (speedLimit?.toFloat() ?: 80f) * 1.4f)
@@ -663,42 +683,28 @@ internal fun SplitMediaDockCard(
     onOpenMediaAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val themeSpec = LocalButcherThemeSpec.current
     val showMusic =
         !state.music.hasListenerPermission || (state.music.hasActiveSession && musicVisible)
     val showTrip = !showMusic && state.settings.showTripWhenIdle
-    val showTopPanel = showMusic || showTrip
-
-    val cardShape = RoundedCornerShape(18.dp)
-    val innerShape = RoundedCornerShape(12.dp)
-    val innerBg =
-        if (themeSpec.isDark) {
-            Color.White.copy(alpha = 0.065f)
-        } else {
-            Color.White.copy(alpha = 0.48f)
-        }
-    val innerBorder = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f)
+    val showTopCard = showMusic || showTrip
+    val cardShape = RoundedCornerShape(16.dp)
 
     Column(
-        modifier =
-            modifier
-                .width(336.dp)
-                .animateContentSize(animationSpec = tween(durationMillis = 240, easing = LinearOutSlowInEasing))
-                .butcherGlass(shape = cardShape, hazeState = hazeState)
-                .padding(horizontal = 12.dp, vertical = 11.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.width(336.dp),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (showTopPanel) {
+        AnimatedVisibility(
+            visible = showTopCard,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
             Box(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .height(84.dp)
-                        .clip(innerShape)
-                        .background(innerBg)
-                        .border(width = 0.8.dp, color = innerBorder, shape = innerShape)
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                        .butcherGlass(shape = cardShape, hazeState = hazeState)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
@@ -722,22 +728,31 @@ internal fun SplitMediaDockCard(
             }
         }
 
-        ScaledWidget(scale = state.settings.effectiveScale(state.settings.dockScale)) {
-            UnifiedDraggableDock(
-                dockItems = state.dockItems,
-                monochromeIcons = state.settings.monochromeDockIcons,
-                hazeState = hazeState,
-                onLaunchApp = onLaunchApp,
-                onLaunchShortcut = onLaunchShortcut,
-                onReorderDock = onReorderDock,
-                onOpenDrawer = onOpenDrawer,
-                onOpenSettings = onOpenSettings,
-                fillWidth = true,
-                slotSize = 46.dp,
-                iconSize = 24.dp,
-                spacing = 8.dp,
-                withGlassContainer = false,
-            )
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .butcherGlass(shape = cardShape, hazeState = hazeState)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            ScaledWidget(scale = state.settings.effectiveScale(state.settings.dockScale)) {
+                UnifiedDraggableDock(
+                    dockItems = state.dockItems,
+                    monochromeIcons = state.settings.monochromeDockIcons,
+                    hazeState = hazeState,
+                    onLaunchApp = onLaunchApp,
+                    onLaunchShortcut = onLaunchShortcut,
+                    onReorderDock = onReorderDock,
+                    onOpenDrawer = onOpenDrawer,
+                    onOpenSettings = onOpenSettings,
+                    fillWidth = true,
+                    slotSize = 46.dp,
+                    iconSize = 24.dp,
+                    spacing = 8.dp,
+                    withGlassContainer = false,
+                )
+            }
         }
     }
 }
@@ -1112,7 +1127,7 @@ internal fun GraphiteMapControls(
     Column(
         modifier =
             modifier
-                .butcherGlass(shape = RoundedCornerShape(14.dp), hazeState = hazeState)
+                .butcherGlass(shape = RoundedCornerShape(12.dp), hazeState = hazeState)
                 .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
