@@ -1,12 +1,11 @@
 package com.butcher.launcher.ui.dashboard
 
 import android.os.SystemClock
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -54,8 +53,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -138,8 +137,6 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
 
-private const val MAP_CONTROLS_HIDE_MS = 6_000L
-
 @Composable
 internal fun DashboardScreen(
     state: DashboardUiState,
@@ -178,18 +175,6 @@ internal fun DashboardScreen(
     var showTripStats by remember { mutableStateOf(false) }
     var isFollowing by remember { mutableStateOf(true) }
     var recenterNonce by remember { mutableIntStateOf(0) }
-    var mapTouchNonce by remember { mutableIntStateOf(0) }
-    var showMapControls by remember { mutableStateOf(false) }
-
-    LaunchedEffect(mapTouchNonce, isFollowing) {
-        if (mapTouchNonce > 0 || !isFollowing) {
-            showMapControls = true
-            if (isFollowing) {
-                delay(MAP_CONTROLS_HIDE_MS)
-                showMapControls = false
-            }
-        }
-    }
 
     val camera =
         MapCameraParams(
@@ -230,7 +215,7 @@ internal fun DashboardScreen(
             tileCache = tileCache,
             online = state.online,
             recenterNonce = recenterNonce,
-            onMapTouch = { mapTouchNonce++ },
+            onMapTouch = {},
             onFollowChange = { following -> isFollowing = following },
             bottomSafeFraction = mapBottomSafe,
             leftSafeFraction = mapLeftSafe,
@@ -248,6 +233,8 @@ internal fun DashboardScreen(
         ) {
             if (autoHideSec <= 0 || !state.music.hasListenerPermission || state.music.isPlaying) {
                 musicVisible = true
+            } else if (!state.music.hasActiveSession) {
+                musicVisible = false
             } else {
                 musicVisible = true
                 delay(autoHideSec * 1_000L)
@@ -285,12 +272,7 @@ internal fun DashboardScreen(
                 }
             }
 
-            AnimatedVisibility(
-                visible = showMapControls || !isFollowing,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.align(Alignment.CenterEnd),
-            ) {
+            Box(modifier = Modifier.align(Alignment.CenterEnd)) {
                 ScaledWidget(scale = state.settings.effectiveScale(state.settings.mapControlsScale)) {
                     GraphiteMapControls(
                         isFollowing = isFollowing,
@@ -438,23 +420,20 @@ internal fun BorderlessTopStatus(
 ) {
     val themeSpec = LocalButcherThemeSpec.current
     val clock = rememberClockDisplayParts(nowEpochMs, settings.clockFormat)
-    val scrimColor =
-        if (themeSpec.isDark) {
-            Color(0xFF0C0F14).copy(alpha = 0.72f)
-        } else {
-            Color(0xFFF1F5F9).copy(alpha = 0.78f)
-        }
+    val textShadow =
+        Shadow(
+            color =
+                if (themeSpec.isDark) {
+                    Color.Black.copy(alpha = 0.65f)
+                } else {
+                    Color.White.copy(alpha = 0.85f)
+                },
+            offset = Offset(0f, 1.5f),
+            blurRadius = 6f,
+        )
 
     Column(
-        modifier =
-            modifier
-                .background(
-                    brush =
-                        Brush.radialGradient(
-                            colors = listOf(scrimColor, Color.Transparent),
-                        ),
-                    shape = RoundedCornerShape(16.dp),
-                ).padding(start = 6.dp, end = 24.dp, top = 4.dp, bottom = 10.dp),
+        modifier = modifier.padding(start = 4.dp, end = 12.dp, top = 2.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(
@@ -470,14 +449,19 @@ internal fun BorderlessTopStatus(
                         letterSpacing = (-0.8).sp,
                         fontFeatureSettings = "tnum",
                         color = MaterialTheme.colorScheme.onSurface,
+                        shadow = textShadow,
                     ),
             )
             if (clock.amPm.isNotEmpty()) {
                 Text(
                     text = clock.amPm,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style =
+                        TextStyle(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            shadow = textShadow,
+                        ),
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
             }
@@ -486,10 +470,14 @@ internal fun BorderlessTopStatus(
         if (settings.showDateWithClock) {
             Text(
                 text = clock.dateText,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 0.6.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style =
+                    TextStyle(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.6.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        shadow = textShadow,
+                    ),
             )
         }
 
@@ -679,6 +667,7 @@ internal fun SplitMediaDockCard(
     val showMusic =
         !state.music.hasListenerPermission || (state.music.hasActiveSession && musicVisible)
     val showTrip = !showMusic && state.settings.showTripWhenIdle
+    val showTopPanel = showMusic || showTrip
 
     val cardShape = RoundedCornerShape(18.dp)
     val innerShape = RoundedCornerShape(12.dp)
@@ -686,7 +675,7 @@ internal fun SplitMediaDockCard(
         if (themeSpec.isDark) {
             Color.White.copy(alpha = 0.065f)
         } else {
-            Color.White.copy(alpha = 0.45f)
+            Color.White.copy(alpha = 0.48f)
         }
     val innerBorder = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f)
 
@@ -694,26 +683,26 @@ internal fun SplitMediaDockCard(
         modifier =
             modifier
                 .width(336.dp)
-                .height(160.dp)
+                .animateContentSize(animationSpec = tween(durationMillis = 240, easing = LinearOutSlowInEasing))
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
                 .padding(horizontal = 12.dp, vertical = 11.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(84.dp)
-                    .clip(innerShape)
-                    .background(innerBg)
-                    .border(width = 0.8.dp, color = innerBorder, shape = innerShape)
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
-                when {
-                    showMusic -> {
+        if (showTopPanel) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(84.dp)
+                        .clip(innerShape)
+                        .background(innerBg)
+                        .border(width = 0.8.dp, color = innerBorder, shape = innerShape)
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
+                    if (showMusic) {
                         ConsoleMusicSection(
                             music = state.music,
                             onPlayPause = onMusicPlayPause,
@@ -722,18 +711,12 @@ internal fun SplitMediaDockCard(
                             onSeek = onMusicSeek,
                             onOpenMediaAccess = onOpenMediaAccess,
                         )
-                    }
-
-                    showTrip -> {
+                    } else {
                         ConsoleTripStatsSection(
                             tripStats = state.tripStats,
                             useMph = state.useMph,
                             onClick = onTripClick,
                         )
-                    }
-
-                    else -> {
-                        ConsoleIdleMediaPlaceholder(onClick = onTripClick)
                     }
                 }
             }
@@ -754,56 +737,6 @@ internal fun SplitMediaDockCard(
                 iconSize = 24.dp,
                 spacing = 8.dp,
                 withGlassContainer = false,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ConsoleIdleMediaPlaceholder(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Lucide.Music,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = "No media playing",
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "Tap for trip stats",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Normal,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -1183,14 +1116,17 @@ internal fun GraphiteMapControls(
                 .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (!isFollowing) {
-            IconButton(onClick = onRecenter) {
-                Icon(
-                    imageVector = Lucide.LocateFixed,
-                    contentDescription = stringResource(R.string.map_recenter),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+        IconButton(onClick = onRecenter) {
+            Icon(
+                imageVector = Lucide.LocateFixed,
+                contentDescription = stringResource(R.string.map_recenter),
+                tint =
+                    if (isFollowing) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+            )
         }
         IconButton(onClick = onToggleNorthUp) {
             Icon(

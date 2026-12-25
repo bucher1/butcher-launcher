@@ -56,7 +56,7 @@ private const val APPASSETS_ORIGIN = "https://$APPASSETS_HOST"
 private const val OSM_PAGE_URL = "$APPASSETS_ORIGIN/assets/web/index.html?backend=osm"
 private const val DARK_STYLE_URL = "$APPASSETS_ORIGIN/assets/map/standard-dark.json"
 private const val LIGHT_STYLE_URL = "$APPASSETS_ORIGIN/assets/map/standard-light.json"
-private const val MARKER_POS_PERCENT = 22f
+private const val MARKER_POS_PERCENT = 24f
 private const val BOTTOM_SAFE_FRACTION = 0.08f
 private const val MAX_FATAL_RELOADS = 2
 private val BROWSER_SCHEMES = setOf("http", "https")

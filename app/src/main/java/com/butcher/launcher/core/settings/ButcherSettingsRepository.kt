@@ -59,8 +59,8 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_OVERSPEED_BUFFER] = next.overspeedBufferUnits.coerceIn(0, MAX_OVERSPEED_BUFFER_UNITS)
             prefs[KEY_SHOW_3D_BUILDINGS] = next.show3dBuildings
             prefs[KEY_NORTH_UP] = next.northUp
-            prefs[KEY_MAP_ZOOM] = safeFloat(next.mapZoom, 16.5f, 12f, 18.5f)
-            prefs[KEY_MAP_TILT] = safeFloat(next.mapTiltDeg, 52f, 0f, 60f)
+            prefs[KEY_MAP_ZOOM] = safeFloat(next.mapZoom, 17.0f, 12f, 18.5f)
+            prefs[KEY_MAP_TILT] = safeFloat(next.mapTiltDeg, 55f, 0f, 60f)
             prefs[KEY_MUSIC_AUTO_HIDE] = next.musicAutoHideSeconds > 0
             prefs[KEY_MUSIC_AUTO_HIDE_SECONDS] = next.musicAutoHideSeconds.coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
             prefs[KEY_SHOW_TRIP_WHEN_IDLE] = next.showTripWhenIdle

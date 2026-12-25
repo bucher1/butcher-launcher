@@ -15,13 +15,8 @@ internal enum class ThemePreset(
     val subtitle: String,
     val isDark: Boolean,
 ) {
-    OBSIDIAN_STEEL("Obsidian Steel", "Smoked charcoal glass & silver", true),
-    ARCTIC_SILVER("Arctic Silver", "Monochrome light & slate sea", false),
-    COCKPIT_AMBER("Cockpit Amber", "Low-glare warm night amber", true),
-    MIDNIGHT_COBALT("Midnight Cobalt", "Deep navy glass & ice blue", true),
-    EMERALD_CARBON("Emerald Carbon", "Matte carbon & sage emerald", true),
-    DESERT_SAND("Desert Sand", "Warm alabaster & bronze day", false),
-    CRIMSON_TRACK("Crimson Track", "Pitch black & track crimson", true),
+    OBSIDIAN_STEEL("Dark", "Neutral obsidian glass & charcoal map", true),
+    ARCTIC_SILVER("Day", "Clean frosted light glass & daylight map", false),
 }
 
 internal enum class HudLayoutStyle(
@@ -84,10 +79,10 @@ internal data class ButcherSettings(
     val overspeedBufferUnits: Int = 0,
     val show3dBuildings: Boolean = true,
     val northUp: Boolean = false,
-    val mapZoom: Float = 16.5f,
-    val mapTiltDeg: Float = 58f,
-    val musicAutoHideWhenIdle: Boolean = false,
-    val musicAutoHideSeconds: Int = 0,
+    val mapZoom: Float = 17.0f,
+    val mapTiltDeg: Float = 55f,
+    val musicAutoHideWhenIdle: Boolean = true,
+    val musicAutoHideSeconds: Int = 5,
     val showTripWhenIdle: Boolean = true,
     val monochromeDockIcons: Boolean = true,
     val showDockPhone: Boolean = false,

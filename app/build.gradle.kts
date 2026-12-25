@@ -73,8 +73,8 @@ android {
         versionCode =
             versionCodeEnv?.let {
                 it.toIntOrNull() ?: error("VERSION_CODE is set but not a valid integer: \"$it\"")
-            } ?: 37
-        versionName = System.getenv("VERSION_NAME") ?: "0.4.1-beta"
+            } ?: 38
+        versionName = System.getenv("VERSION_NAME") ?: "0.4.2-beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

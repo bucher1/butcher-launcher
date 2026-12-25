@@ -89,6 +89,19 @@
             .self-marker .halo-ring {
                 display: none;
             }
+            .self-marker .chev-dark {
+                display: none;
+            }
+            .self-marker.dark-chevron .chev-light {
+                display: none;
+            }
+            .self-marker.dark-chevron .chev-dark {
+                display: inline;
+            }
+            .self-marker.dark-chevron svg {
+                filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.36))
+                    drop-shadow(0 0 2px rgba(255, 255, 255, 0.85));
+            }
             /* Position lost (a tunnel): grey the chevron whatever its colour.
          The backend modules toggle .stale from the shared staleness ticker
          (chevron.ts). */
@@ -147,43 +160,80 @@
                 </defs>
                 <!-- Anchor path kept transparent so chevron.ts theme tinting preserves the 3D pearl-white bevel -->
                 <path d="M32 7 L54 49 L32 39 L10 49 Z" fill="#F8FAFC" fill-opacity="0" />
-                <!-- 3D extruded metallic lower bevel (left + right thickness wall) -->
-                <path
-                    d="M10 47.5 L32 37.5 L32 43.2 L12.2 52.5 C10.4 53.3 9.2 51.6 10 49.8 Z"
-                    fill="url(#chev-base-l)"
-                />
-                <path
-                    d="M54 47.5 L32 37.5 L32 43.2 L51.8 52.5 C53.6 53.3 54.8 51.6 54 49.8 Z"
-                    fill="url(#chev-base-r)"
-                />
-                <!-- Sculpted 3D top face: left bright pearl-white facet -->
-                <path
-                    d="M32 6.8 C31.2 6.8 30.5 7.3 30.1 8.1 L10.2 46.8 C9.4 48.3 10.9 50.0 12.5 49.3 L32 40.2 Z"
-                    fill="url(#chev-top-l)"
-                />
-                <!-- Sculpted 3D top face: right cool metallic-silver facet -->
-                <path
-                    d="M32 6.8 C32.8 6.8 33.5 7.3 33.9 8.1 L53.8 46.8 C54.6 48.3 53.1 50.0 51.5 49.3 L32 40.2 Z"
-                    fill="url(#chev-top-r)"
-                />
-                <!-- Luminous specular center ridge -->
-                <line
-                    x1="32"
-                    y1="7.8"
-                    x2="32"
-                    y2="40.0"
-                    stroke="rgba(255,255,255,0.96)"
-                    stroke-width="1.35"
-                    stroke-linecap="round"
-                />
-                <!-- Crisp outer specular rim -->
-                <path
-                    d="M32 7.2 L53.3 47.2 C53.8 48.3 52.7 49.4 51.6 48.9 L32 39.8 L12.4 48.9 C11.3 49.4 10.2 48.3 10.7 47.2 Z"
-                    fill="none"
-                    stroke="rgba(255,255,255,0.88)"
-                    stroke-width="1.15"
-                    stroke-linejoin="round"
-                />
+                <g class="chev-light">
+                    <!-- 3D extruded metallic lower bevel (left + right thickness wall) -->
+                    <path
+                        d="M10 47.5 L32 37.5 L32 43.2 L12.2 52.5 C10.4 53.3 9.2 51.6 10 49.8 Z"
+                        fill="url(#chev-base-l)"
+                    />
+                    <path
+                        d="M54 47.5 L32 37.5 L32 43.2 L51.8 52.5 C53.6 53.3 54.8 51.6 54 49.8 Z"
+                        fill="url(#chev-base-r)"
+                    />
+                    <!-- Sculpted 3D top face: left bright pearl-white facet -->
+                    <path
+                        d="M32 6.8 C31.2 6.8 30.5 7.3 30.1 8.1 L10.2 46.8 C9.4 48.3 10.9 50.0 12.5 49.3 L32 40.2 Z"
+                        fill="url(#chev-top-l)"
+                    />
+                    <!-- Sculpted 3D top face: right cool metallic-silver facet -->
+                    <path
+                        d="M32 6.8 C32.8 6.8 33.5 7.3 33.9 8.1 L53.8 46.8 C54.6 48.3 53.1 50.0 51.5 49.3 L32 40.2 Z"
+                        fill="url(#chev-top-r)"
+                    />
+                    <!-- Luminous specular center ridge -->
+                    <line
+                        x1="32"
+                        y1="7.8"
+                        x2="32"
+                        y2="40.0"
+                        stroke="rgba(255,255,255,0.96)"
+                        stroke-width="1.35"
+                        stroke-linecap="round"
+                    />
+                    <!-- Crisp outer specular rim -->
+                    <path
+                        d="M32 7.2 L53.3 47.2 C53.8 48.3 52.7 49.4 51.6 48.9 L32 39.8 L12.4 48.9 C11.3 49.4 10.2 48.3 10.7 47.2 Z"
+                        fill="none"
+                        stroke="rgba(255,255,255,0.88)"
+                        stroke-width="1.15"
+                        stroke-linejoin="round"
+                    />
+                </g>
+                <g class="chev-dark">
+                    <!-- Day-mode sculpted obsidian 3D bevel -->
+                    <path
+                        d="M10 47.5 L32 37.5 L32 43.2 L12.2 52.5 C10.4 53.3 9.2 51.6 10 49.8 Z"
+                        fill="#18181B"
+                    />
+                    <path
+                        d="M54 47.5 L32 37.5 L32 43.2 L51.8 52.5 C53.6 53.3 54.8 51.6 54 49.8 Z"
+                        fill="#09090B"
+                    />
+                    <path
+                        d="M32 6.8 C31.2 6.8 30.5 7.3 30.1 8.1 L10.2 46.8 C9.4 48.3 10.9 50.0 12.5 49.3 L32 40.2 Z"
+                        fill="#3F3F46"
+                    />
+                    <path
+                        d="M32 6.8 C32.8 6.8 33.5 7.3 33.9 8.1 L53.8 46.8 C54.6 48.3 53.1 50.0 51.5 49.3 L32 40.2 Z"
+                        fill="#18181B"
+                    />
+                    <line
+                        x1="32"
+                        y1="7.8"
+                        x2="32"
+                        y2="40.0"
+                        stroke="rgba(255,255,255,0.55)"
+                        stroke-width="1.25"
+                        stroke-linecap="round"
+                    />
+                    <path
+                        d="M32 7.2 L53.3 47.2 C53.8 48.3 52.7 49.4 51.6 48.9 L32 39.8 L12.4 48.9 C11.3 49.4 10.2 48.3 10.7 47.2 Z"
+                        fill="none"
+                        stroke="rgba(255,255,255,0.75)"
+                        stroke-width="1.2"
+                        stroke-linejoin="round"
+                    />
+                </g>
             </svg>
         </div>
         <script type="module" src="/src/main.ts"></script>

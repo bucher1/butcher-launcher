@@ -35,6 +35,11 @@ export function setChevronColor(chevron: ChevronHandles, color: string): void {
     writtenChevronColors.set(chevron.el, color);
     chevron.path?.setAttribute("fill", color);
     chevron.el.style.setProperty("--marker-color", color);
+    const normalized = color.trim().toLowerCase();
+    const isDarkChevron = normalized === "#18181b" || normalized === "#334155";
+    if (typeof chevron.el.classList?.toggle === "function") {
+        chevron.el.classList.toggle("dark-chevron", isDarkChevron);
+    }
 }
 
 // The chevron's inline style properties the follow machines write.
