@@ -77,75 +77,54 @@
                 align-items: center;
                 justify-content: center;
             }
-            @keyframes marker-breathe {
+            @keyframes marker-glow-breathe {
                 0%,
                 100% {
                     transform: scale(0.96);
-                    opacity: 0.56;
+                    opacity: 0.84;
                 }
                 50% {
                     transform: scale(1.04);
-                    opacity: 0.86;
+                    opacity: 1;
                 }
             }
             .self-marker svg {
                 display: block;
                 position: relative;
-                z-index: 3;
-                filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.52));
+                z-index: 2;
+                overflow: visible;
+                filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.72))
+                    drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
             }
             .self-marker .halo-ring {
                 position: absolute;
                 left: 50%;
                 top: 50%;
-                width: 96px;
-                height: 96px;
-                margin: -48px 0 0 -48px;
+                width: 136px;
+                height: 136px;
+                margin: -68px 0 0 -68px;
                 border-radius: 50%;
-                border: 1.25px solid rgba(241, 245, 249, 0.36);
+                border: none;
                 background: radial-gradient(
-                    circle,
-                    rgba(241, 245, 249, 0.16) 0%,
-                    rgba(226, 232, 240, 0.08) 56%,
-                    rgba(226, 232, 240, 0) 100%
+                    circle at 50% 52%,
+                    rgba(235, 244, 255, 0.44) 0%,
+                    rgba(210, 228, 248, 0.24) 24%,
+                    rgba(186, 212, 238, 0.1) 48%,
+                    rgba(165, 195, 225, 0.03) 70%,
+                    rgba(165, 195, 225, 0) 100%
                 );
-                box-shadow: 0 0 22px rgba(226, 232, 240, 0.14);
                 z-index: 1;
-                box-sizing: border-box;
-                animation: marker-breathe 3.2s ease-in-out infinite;
-            }
-            .self-marker .puck-disc {
-                position: absolute;
-                left: 50%;
-                top: 50%;
-                width: 62px;
-                height: 62px;
-                margin: -31px 0 0 -31px;
-                border-radius: 50%;
-                border: 1.5px solid rgba(248, 250, 252, 0.58);
-                background: radial-gradient(
-                    circle at 36% 28%,
-                    rgba(255, 255, 255, 0.3) 0%,
-                    rgba(203, 213, 225, 0.16) 52%,
-                    rgba(15, 23, 42, 0.44) 100%
-                );
-                box-shadow:
-                    0 6px 18px rgba(0, 0, 0, 0.5),
-                    inset 0 1px 2px rgba(255, 255, 255, 0.38);
-                z-index: 2;
-                box-sizing: border-box;
+                pointer-events: none;
+                animation: marker-glow-breathe 3.4s ease-in-out infinite;
             }
             /* Position lost (a tunnel): grey the chevron whatever its colour.
          The backend modules toggle .stale from the shared staleness ticker
          (chevron.ts). */
             .self-marker.stale svg {
-                filter: grayscale(1) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
+                filter: grayscale(1) opacity(0.65) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.45));
             }
             .self-marker.stale .halo-ring {
                 display: none;
-            }
-            .self-marker.stale .puck-disc {
-                opacity: 0.45;
             }
             /* Style-swap cross-fade (OSM backend only): a frozen capture of the
          outgoing style pinned over the map, faded out once the incoming
@@ -170,35 +149,70 @@
         <div id="self-marker" class="self-marker">
             <!-- Decorative self-location chevron; the host UI owns the accessible name. -->
             <span class="halo-ring"></span>
-            <span class="puck-disc"></span>
             <svg
-                width="36"
-                height="36"
-                viewBox="0 0 44 44"
+                width="54"
+                height="54"
+                viewBox="0 0 64 64"
                 xmlns="http://www.w3.org/2000/svg"
                 aria-hidden="true"
             >
-                <!-- First path receives live theme markerColor fill from chevron.ts -->
-                <path d="M22 5 L37 36 L22 28.5 L7 36 Z" fill="#F8FAFC" stroke="none" />
-                <!-- Left bright metallic specular facet -->
-                <polygon points="22,5 7,36 22,28.5" fill="rgba(255,255,255,0.42)" />
-                <!-- Right shaded 3D bevel facet -->
-                <polygon points="22,5 37,36 22,28.5" fill="rgba(15,23,42,0.34)" />
-                <!-- Center specular ridge -->
+                <defs>
+                    <linearGradient id="chev-base-l" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#B8C4D4" />
+                        <stop offset="100%" stop-color="#6B7788" />
+                    </linearGradient>
+                    <linearGradient id="chev-base-r" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stop-color="#909CAE" />
+                        <stop offset="100%" stop-color="#4B5565" />
+                    </linearGradient>
+                    <linearGradient id="chev-top-l" x1="0.15" y1="0.05" x2="0.85" y2="0.95">
+                        <stop offset="0%" stop-color="#FFFFFF" />
+                        <stop offset="65%" stop-color="#F1F5F9" />
+                        <stop offset="100%" stop-color="#D8E1EC" />
+                    </linearGradient>
+                    <linearGradient id="chev-top-r" x1="0.1" y1="0.05" x2="0.95" y2="0.95">
+                        <stop offset="0%" stop-color="#E8EEF6" />
+                        <stop offset="55%" stop-color="#CBD5E1" />
+                        <stop offset="100%" stop-color="#A6B4C6" />
+                    </linearGradient>
+                </defs>
+                <!-- Anchor path kept transparent so chevron.ts theme tinting preserves the 3D pearl-white bevel -->
+                <path d="M32 7 L54 49 L32 39 L10 49 Z" fill="#F8FAFC" fill-opacity="0" />
+                <!-- 3D extruded metallic lower bevel (left + right thickness wall) -->
+                <path
+                    d="M10 47.5 L32 37.5 L32 43.2 L12.2 52.5 C10.4 53.3 9.2 51.6 10 49.8 Z"
+                    fill="url(#chev-base-l)"
+                />
+                <path
+                    d="M54 47.5 L32 37.5 L32 43.2 L51.8 52.5 C53.6 53.3 54.8 51.6 54 49.8 Z"
+                    fill="url(#chev-base-r)"
+                />
+                <!-- Sculpted 3D top face: left bright pearl-white facet -->
+                <path
+                    d="M32 6.8 C31.2 6.8 30.5 7.3 30.1 8.1 L10.2 46.8 C9.4 48.3 10.9 50.0 12.5 49.3 L32 40.2 Z"
+                    fill="url(#chev-top-l)"
+                />
+                <!-- Sculpted 3D top face: right cool metallic-silver facet -->
+                <path
+                    d="M32 6.8 C32.8 6.8 33.5 7.3 33.9 8.1 L53.8 46.8 C54.6 48.3 53.1 50.0 51.5 49.3 L32 40.2 Z"
+                    fill="url(#chev-top-r)"
+                />
+                <!-- Luminous specular center ridge -->
                 <line
-                    x1="22"
-                    y1="5.5"
-                    x2="22"
-                    y2="28.5"
-                    stroke="rgba(255,255,255,0.65)"
-                    stroke-width="1.0"
+                    x1="32"
+                    y1="7.8"
+                    x2="32"
+                    y2="40.0"
+                    stroke="rgba(255,255,255,0.96)"
+                    stroke-width="1.35"
+                    stroke-linecap="round"
                 />
                 <!-- Crisp outer specular rim -->
                 <path
-                    d="M22 5 L37 36 L22 28.5 L7 36 Z"
+                    d="M32 7.2 L53.3 47.2 C53.8 48.3 52.7 49.4 51.6 48.9 L32 39.8 L12.4 48.9 C11.3 49.4 10.2 48.3 10.7 47.2 Z"
                     fill="none"
-                    stroke="rgba(255,255,255,0.96)"
-                    stroke-width="1.4"
+                    stroke="rgba(255,255,255,0.88)"
+                    stroke-width="1.15"
                     stroke-linejoin="round"
                 />
             </svg>

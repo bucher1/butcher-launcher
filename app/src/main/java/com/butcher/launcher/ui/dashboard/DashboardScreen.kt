@@ -551,32 +551,26 @@ internal fun MonolithBottomConsole(
     val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
 
     val overallScale = state.settings.overallUiScale
-    val consoleMinHeight = (98f * overallScale).coerceIn(78f, 148f).dp
-    val dividerHeight = (50f * overallScale).coerceIn(38f, 76f).dp
-
-    val widthModifier =
-        if (showLeftZone) {
-            Modifier.fillMaxWidth().widthIn(max = 1220.dp)
-        } else {
-            Modifier.wrapContentWidth()
-        }
+    val consoleMinHeight = (88f * overallScale).coerceIn(72f, 138f).dp
+    val dividerHeight = (46f * overallScale).coerceIn(36f, 70f).dp
 
     Row(
         modifier =
             modifier
-                .then(widthModifier)
+                .wrapContentWidth()
+                .widthIn(max = 1140.dp)
                 .animateContentSize(animationSpec = tween(durationMillis = 240, easing = LinearOutSlowInEasing))
                 .heightIn(min = consoleMinHeight)
                 .clip(consoleShape)
                 .background(consoleSurface)
                 .border(width = 1.dp, color = subtleBorder, shape = consoleShape)
-                .padding(horizontal = 24.dp, vertical = 10.dp),
+                .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         if (showLeftZone) {
             Box(
-                modifier = Modifier.weight(1.05f),
+                modifier = if (showMusic) Modifier.width(292.dp) else Modifier.wrapContentWidth(),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
@@ -617,9 +611,9 @@ internal fun MonolithBottomConsole(
                 onReorderDock = onReorderDock,
                 onOpenDrawer = onOpenDrawer,
                 onOpenSettings = onOpenSettings,
-                slotSize = 52.dp,
-                iconSize = 27.dp,
-                spacing = 12.dp,
+                slotSize = 50.dp,
+                iconSize = 26.dp,
+                spacing = 10.dp,
                 withGlassContainer = false,
             )
         }
@@ -633,8 +627,8 @@ internal fun MonolithBottomConsole(
         )
 
         Box(
-            modifier = if (showLeftZone) Modifier.weight(0.95f) else Modifier.wrapContentWidth(),
-            contentAlignment = if (showLeftZone) Alignment.CenterStart else Alignment.CenterEnd,
+            modifier = Modifier.wrapContentWidth(),
+            contentAlignment = Alignment.Center,
         ) {
             ScaledWidget(scale = state.settings.effectiveScale(state.settings.speedometerScale)) {
                 ConsoleSpeedCluster(
@@ -642,7 +636,6 @@ internal fun MonolithBottomConsole(
                     useMph = state.useMph,
                     speedLimit = state.speedLimitDisplay,
                     overspeedBufferUnits = state.settings.overspeedBufferUnits,
-                    spreadHorizontally = showLeftZone,
                     onClick = onTripClick,
                 )
             }
@@ -656,7 +649,6 @@ private fun ConsoleSpeedCluster(
     useMph: Boolean,
     speedLimit: Int?,
     overspeedBufferUnits: Int,
-    spreadHorizontally: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -678,17 +670,12 @@ private fun ConsoleSpeedCluster(
     Row(
         modifier =
             modifier
-                .then(if (spreadHorizontally) Modifier.fillMaxWidth() else Modifier)
+                .wrapContentWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement =
-            if (spreadHorizontally) {
-                Arrangement.SpaceBetween
-            } else {
-                Arrangement.spacedBy(22.dp)
-            },
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Column(
             horizontalAlignment = Alignment.Start,
@@ -718,7 +705,7 @@ private fun ConsoleSpeedCluster(
                     modifier = Modifier.padding(bottom = 9.dp),
                 )
             }
-            Canvas(modifier = Modifier.width(156.dp).height(5.dp)) {
+            Canvas(modifier = Modifier.width(126.dp).height(5.dp)) {
                 val centerY = size.height / 2f
                 val strokePx = 4.dp.toPx()
                 drawLine(
@@ -741,7 +728,7 @@ private fun ConsoleSpeedCluster(
         }
 
         if (speedLimit != null) {
-            SpeedLimitBadge(speedLimit = speedLimit, size = 54.dp)
+            SpeedLimitBadge(speedLimit = speedLimit, size = 52.dp)
         }
     }
 }
@@ -782,12 +769,12 @@ private fun ConsoleTripStatsSection(
     Row(
         modifier =
             modifier
-                .fillMaxWidth()
+                .wrapContentWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onClick)
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(22.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         ConsoleTripMetric(value = distanceText, label = "DISTANCE")
         ConsoleTripMetric(value = timeText, label = "TIME")

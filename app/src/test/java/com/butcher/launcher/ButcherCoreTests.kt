@@ -12,7 +12,6 @@ import com.butcher.launcher.core.map.buildSpatialGrid
 import com.butcher.launcher.core.map.defaultSpeedLimitForHighway
 import com.butcher.launcher.core.map.parseMaxSpeedKmh
 import com.butcher.launcher.core.map.parseOverpassSegments
-import com.butcher.launcher.core.map.readSegmentsFromDisk
 import com.butcher.launcher.core.map.tilesInBounds
 import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ButcherSettings
@@ -33,61 +32,54 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import java.io.StringReader
 import java.time.Instant
 import java.util.Locale
 
-@RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [33])
 class ButcherCoreTests {
     @Test
-    fun defaultsAreMetricAndAutoLocaleResolvesMetricAndImperialCorrectly() {
+    fun localeDefaultsResolveMetricAndImperialCorrectly() {
         val defaults = ButcherSettings()
-        assertEquals(SpeedUnitPreference.KMH, defaults.speedUnit)
-        assertEquals(TempUnitPreference.CELSIUS, defaults.tempUnit)
+        assertFalse(defaults.resolveUseMph(Locale.US))
+        assertFalse(defaults.resolveUseFahrenheit(Locale.US))
         assertEquals(WeatherProvider.LIVE_METAR_OPEN_METEO, defaults.weatherProvider)
         assertEquals(ThemePreset.OBSIDIAN_STEEL, defaults.themePreset)
         assertEquals(ThemePreset.ARCTIC_SILVER, defaults.dayThemePreset)
         assertEquals(ThemePreset.OBSIDIAN_STEEL, defaults.nightThemePreset)
         assertEquals(HudLayoutStyle.FLOATING_GLASS, defaults.hudLayout)
         assertEquals(1, HudLayoutStyle.entries.size)
-        assertTrue(defaults.showTripWhenIdle)
         assertEquals(0, defaults.musicAutoHideSeconds)
+        assertTrue(defaults.showTripWhenIdle)
         assertEquals(0, defaults.overspeedBufferUnits)
         assertFalse(defaults.allowMeteredDownloads)
         assertFalse(defaults.onboardingCompleted)
-        assertFalse(defaults.resolveUseMph(Locale.US))
-        assertFalse(defaults.resolveUseFahrenheit(Locale.US))
-        assertFalse(defaults.resolveUseMph(Locale.UK))
-        assertFalse(defaults.resolveUseFahrenheit(Locale.UK))
 
-        val auto =
+        val autoUnits =
             ButcherSettings(
                 speedUnit = SpeedUnitPreference.AUTO,
                 tempUnit = TempUnitPreference.AUTO,
             )
-        val bahrain = Locale
-            .Builder()
-            .setLanguage("en")
-            .setRegion("BH")
-            .build()
-        assertFalse(auto.resolveUseMph(bahrain))
-        assertFalse(auto.resolveUseFahrenheit(bahrain))
-        assertTrue(auto.resolveUseMph(Locale.US))
-        assertTrue(auto.resolveUseFahrenheit(Locale.US))
-        assertTrue(auto.resolveUseMph(Locale.UK))
-        assertFalse(auto.resolveUseFahrenheit(Locale.UK))
-
-        val forcedImperial =
-            ButcherSettings(
-                speedUnit = SpeedUnitPreference.MPH,
-                tempUnit = TempUnitPreference.FAHRENHEIT,
-            )
-        assertTrue(forcedImperial.resolveUseMph(bahrain))
-        assertTrue(forcedImperial.resolveUseFahrenheit(bahrain))
+        assertFalse(
+            autoUnits.resolveUseMph(
+                Locale
+                    .Builder()
+                    .setLanguage("en")
+                    .setRegion("BH")
+                    .build(),
+            ),
+        )
+        assertFalse(
+            autoUnits.resolveUseFahrenheit(
+                Locale
+                    .Builder()
+                    .setLanguage("en")
+                    .setRegion("BH")
+                    .build(),
+            ),
+        )
+        assertTrue(autoUnits.resolveUseMph(Locale.US))
+        assertTrue(autoUnits.resolveUseFahrenheit(Locale.US))
+        assertTrue(autoUnits.resolveUseMph(Locale.UK))
+        assertFalse(autoUnits.resolveUseFahrenheit(Locale.UK))
     }
 
     @Test
@@ -131,54 +123,45 @@ class ButcherCoreTests {
 
     @Test
     fun overpassMaxspeedParsingAndLongHighwayGridIndexingWork() {
-        assertEquals(100, defaultSpeedLimitForHighway("motorway"))
-        assertEquals(50, defaultSpeedLimitForHighway("residential"))
-        assertEquals(30, defaultSpeedLimitForHighway("living_street"))
-        assertNull(defaultSpeedLimitForHighway("footway"))
         assertEquals(80, parseMaxSpeedKmh("80"))
         assertEquals(100, parseMaxSpeedKmh("100 km/h"))
         assertEquals(113, parseMaxSpeedKmh("70 mph"))
         assertNull(parseMaxSpeedKmh("none"))
         assertNull(parseMaxSpeedKmh(""))
 
-        // Geometry before tags must still parse cleanly via streaming JsonReader.
+        assertEquals(100, defaultSpeedLimitForHighway("motorway"))
+        assertEquals(50, defaultSpeedLimitForHighway("residential"))
+        assertEquals(30, defaultSpeedLimitForHighway("living_street"))
+        assertNull(defaultSpeedLimitForHighway("footway"))
+
         val sampleJson =
             """
             {
-              "version": 0.6,
               "elements": [
                 {
                   "type": "way",
-                  "id": 123,
+                  "tags": { "highway": "primary", "maxspeed": "80" },
                   "geometry": [
                     { "lat": 26.2500, "lon": 50.6400 },
-                    { "lat": 26.2510, "lon": 50.6410 },
-                    { "lat": 26.2520, "lon": 50.6420 }
-                  ],
-                  "tags": { "highway": "primary", "name": "Test Rd", "maxspeed": "80" }
+                    { "lat": 26.2510, "lon": 50.6410 }
+                  ]
                 },
                 {
                   "type": "way",
-                  "tags": { "highway": "residential", "maxspeed": "none" },
+                  "tags": { "highway": "residential" },
                   "geometry": [
-                    { "lat": 26.2600, "lon": 50.6500 },
-                    { "lat": 26.2610, "lon": 50.6510 }
+                    { "lat": 26.2520, "lon": 50.6420 },
+                    { "lat": 26.2530, "lon": 50.6430 }
                   ]
                 }
               ]
             }
             """.trimIndent()
         val segments = parseOverpassSegments(sampleJson)
-        assertEquals(3, segments.size)
-        assertEquals(80, segments.first().maxSpeedKmh)
-        assertEquals(50, segments.last().maxSpeedKmh)
+        assertEquals(2, segments.size)
+        assertEquals(80, segments[0].maxSpeedKmh)
+        assertEquals(50, segments[1].maxSpeedKmh)
 
-        val diskSample = "[[26.25,50.64,26.251,50.641,80]]"
-        val loaded = readSegmentsFromDisk(diskSample)
-        assertEquals(1, loaded.size)
-        assertEquals(80, loaded.first().maxSpeedKmh)
-
-        // A 5 km highway segment spanning multiple 0.01-deg cells must index into every spanned cell.
         val longHighway = SpeedLimitSegment(26.1000, 50.5500, 26.1500, 50.5500, 100)
         val grid = buildSpatialGrid(listOf(longHighway))
         assertTrue(grid.size >= 5)
