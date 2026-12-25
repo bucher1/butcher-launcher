@@ -41,7 +41,7 @@ import androidx.webkit.WebViewAssetLoader
 import com.butcher.launcher.BuildConfig
 import com.butcher.launcher.core.common.butcherUserAgent
 import com.butcher.launcher.core.map.OfflineMapTileCache
-import com.butcher.launcher.ui.theme.LocalButcherDarkTheme
+import com.butcher.launcher.ui.theme.LocalButcherThemeSpec
 
 private const val TAG = "ButcherMapView"
 private const val APPASSETS_HOST = "appassets.androidplatform.net"
@@ -53,8 +53,6 @@ private const val MARKER_POS_PERCENT = 35f
 private const val BOTTOM_SAFE_FRACTION = 0.08f
 private const val MAX_FATAL_RELOADS = 2
 private val BROWSER_SCHEMES = setOf("http", "https")
-private val DARK_BG_COLOR = "#12151A".toColorInt()
-private val LIGHT_BG_COLOR = "#F1F5F9".toColorInt()
 
 internal data class MapCameraParams(
     val zoom: Float,
@@ -64,8 +62,7 @@ internal data class MapCameraParams(
 )
 
 /**
- * Full-screen MapLibre GL WebView with center-locked camera (leftSafe=0, rightSafe=0)
- * so floating cards never shift the car chevron or speedometer off-center.
+ * Full-screen MapLibre GL WebView with center-locked camera and dynamic preset recoloring.
  */
 @Composable
 internal fun ButcherMapView(
@@ -79,7 +76,8 @@ internal fun ButcherMapView(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val isDark = LocalButcherDarkTheme.current
+    val themeSpec = LocalButcherThemeSpec.current
+    val mapPalette = themeSpec.mapPalette
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnline by rememberUpdatedState(online)
     val currentLocation by rememberUpdatedState(location)
@@ -93,11 +91,14 @@ internal fun ButcherMapView(
     var fatalReloadCount by remember { mutableIntStateOf(0) }
     var lastHandledRecenterNonce by remember { mutableIntStateOf(recenterNonce) }
 
-    val styleUrl = if (isDark) DARK_STYLE_URL else LIGHT_STYLE_URL
-    val markerColor = if (isDark) "#E2E8F0" else "#1E293B"
-    val buildingColor = if (isDark) "#222731" else "#CBD5E1"
+    val styleUrl = if (mapPalette.useLightBase) LIGHT_STYLE_URL else DARK_STYLE_URL
+    val markerColor = mapPalette.markerHex
+    val buildingColor = mapPalette.buildingHex
+    val bgColorInt = remember(mapPalette.bgHex) { mapPalette.bgHex.toColorInt() }
+    val styleKey = "${themeSpec.preset.name}:$styleUrl"
     val currentMarkerColor by rememberUpdatedState(markerColor)
-    var appliedStyleUrl by remember { mutableStateOf(styleUrl) }
+    var appliedStyleKey by remember { mutableStateOf("") }
+    var initialLoadedStyleUrl by remember { mutableStateOf("") }
     val allowedTileHosts =
         remember {
             OfflineMapTileCache.hostsFromUrls(listOf(BuildConfig.MAP_TILE_HOST))
@@ -141,19 +142,33 @@ internal fun ButcherMapView(
         }
     }
 
-    LaunchedEffect(isDark, webViewRef) {
-        webViewRef?.setBackgroundColor(if (isDark) DARK_BG_COLOR else LIGHT_BG_COLOR)
+    LaunchedEffect(bgColorInt, webViewRef) {
+        webViewRef?.setBackgroundColor(bgColorInt)
     }
 
-    LaunchedEffect(pageLoaded, styleUrl, webViewRef) {
+    LaunchedEffect(pageLoaded, styleKey, webViewRef) {
         val view = webViewRef ?: return@LaunchedEffect
         if (!pageLoaded) return@LaunchedEffect
-        if (styleUrl == appliedStyleUrl) return@LaunchedEffect
-        appliedStyleUrl = styleUrl
-        view.evaluateJavascript(
-            "window.setStyleUrl && window.setStyleUrl('$styleUrl','','','','','','','','',false)",
-            null,
-        )
+        if (styleKey == appliedStyleKey) return@LaunchedEffect
+        val isInitialPlainStyle =
+            appliedStyleKey.isEmpty() &&
+                mapPalette.accentBg.isEmpty() &&
+                styleUrl == initialLoadedStyleUrl
+        appliedStyleKey = styleKey
+        if (isInitialPlainStyle) return@LaunchedEffect
+        val script =
+            "window.setStyleUrl && window.setStyleUrl(" +
+                "'$styleUrl'," +
+                "'${mapPalette.accentBg}'," +
+                "'${mapPalette.accentWater}'," +
+                "'${mapPalette.accentLand}'," +
+                "'${mapPalette.accentRoadMajor}'," +
+                "'${mapPalette.accentRoadMinor}'," +
+                "'${mapPalette.accentRoadCasing}'," +
+                "'${mapPalette.accentBuilding}'," +
+                "'${mapPalette.accentLabel}'," +
+                "false)"
+        view.evaluateJavascript(script, null)
     }
 
     LaunchedEffect(pageLoaded, camera.show3dBuildings, buildingColor, webViewRef) {
@@ -186,7 +201,6 @@ internal fun ButcherMapView(
         val fix = location ?: return@LaunchedEffect
         if (!pageLoaded) return@LaunchedEffect
         val bearing = if (fix.hasBearing()) fix.bearing else 0f
-        // leftSafe = 0f, rightSafe = 0f guarantees the car chevron stays 100% centered on screen.
         val script =
             "window.updateCamera && window.updateCamera(" +
                 "${fix.latitude}, ${fix.longitude}, $bearing, ${camera.zoom}, ${camera.tiltDeg}, " +
@@ -217,14 +231,12 @@ internal fun ButcherMapView(
                             .build()
                     val bridge =
                         ButcherMapBridge(
-                            initialStyle = styleUrl,
+                            initialStyle = styleUrl.also { initialLoadedStyleUrl = it },
                             onFollow = { following ->
                                 mainHandler.post { currentOnFollowChanged(following) }
                             },
                             onFatalError = { detail ->
                                 mainHandler.post {
-                                    // Never reload WebView on offline tile misses or while cached tiles are active;
-                                    // reloading causes a visible flash when toggling offline -> online.
                                     if (!currentOnline || (pageLoaded && tileCache.hasCachedTiles())) {
                                         Log.d(TAG, "Ignoring transient map notice ($detail) to prevent flash")
                                         return@post
@@ -233,6 +245,7 @@ internal fun ButcherMapView(
                                         fatalReloadCount++
                                         Log.w(TAG, "Map fatal ($detail), reloading attempt $fatalReloadCount")
                                         pageLoaded = false
+                                        appliedStyleKey = ""
                                         webViewRef?.loadUrl(OSM_PAGE_URL)
                                     } else {
                                         Log.e(TAG, "Map fatal ($detail), max reloads reached")
@@ -248,20 +261,22 @@ internal fun ButcherMapView(
                             allowedTileHosts = allowedTileHosts,
                             isOnline = { currentOnline },
                             onPageLoaded = {
-                                appliedStyleUrl = styleUrl
+                                appliedStyleKey = ""
                                 pageLoaded = true
                             },
                             onRendererDeath = {
                                 pageLoaded = false
+                                appliedStyleKey = ""
                                 webViewRef = null
                                 rendererGeneration++
                             },
                         )
-                    createConfiguredWebView(ctx, client, bridge, isDark).also { webViewRef = it }
+                    createConfiguredWebView(ctx, client, bridge, bgColorInt).also { webViewRef = it }
                 },
                 onRelease = { view ->
                     if (webViewRef === view) webViewRef = null
                     pageLoaded = false
+                    appliedStyleKey = ""
                     (view.parent as? ViewGroup)?.removeView(view)
                     view.destroy()
                 },
@@ -275,10 +290,10 @@ private fun createConfiguredWebView(
     context: Context,
     client: ButcherMapWebViewClient,
     bridge: ButcherMapBridge,
-    isDark: Boolean,
+    bgColorInt: Int,
 ): WebView =
     WebView(context).apply {
-        setBackgroundColor(if (isDark) DARK_BG_COLOR else LIGHT_BG_COLOR)
+        setBackgroundColor(bgColorInt)
         setLayerType(View.LAYER_TYPE_HARDWARE, null)
         defaultFocusHighlightEnabled = false
         isFocusable = false
@@ -312,10 +327,19 @@ private class ButcherMapBridge(
         detail: String,
     ) {
         when (kind) {
-            "follow" -> onFollow(detail.equals("true", ignoreCase = true))
-            "fatal" -> onFatalError(detail)
-            "error" -> Log.w(TAG, "Map event [error]: $detail")
-            else -> Unit
+            "follow" -> {
+                onFollow(detail.equals("true", ignoreCase = true))
+            }
+
+            "fatal" -> {
+                onFatalError(detail)
+            }
+
+            "error" -> {
+                Log.w(TAG, "Map event [error]: $detail")
+            }
+
+            else -> {}
         }
     }
 }

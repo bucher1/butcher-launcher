@@ -246,7 +246,12 @@ function sourceLayerOf(layer: LayerSpecification): string | undefined {
 export function roadClassOrNull(layer: LayerSpecification): "casing" | "minor" | "major" | null {
     const sourceLayer = sourceLayerOf(layer);
     if (layer.type !== "line" || sourceLayer !== "transportation") return null;
-    if (!layer.id.startsWith("highway_") && !layer.id.startsWith("tunnel_")) return null;
+    if (
+        !layer.id.startsWith("highway_") &&
+        !layer.id.startsWith("tunnel_") &&
+        !layer.id.startsWith("bridge_")
+    )
+        return null;
     if (layer.id.includes("casing")) return "casing";
     if (recolorData.roadMinorKeywords.some((k) => layer.id.includes(k))) return "minor";
     return "major";
@@ -302,6 +307,8 @@ export function injectFeatures(
             if (l.type === "background") setPaint(l, "background-color", accent.background);
             else if (l.type === "fill" && sourceLayer === "water")
                 setPaint(l, "fill-color", accent.water);
+            else if (l.type === "line" && sourceLayer === "waterway")
+                setPaint(l, "line-color", accent.water);
             else if (
                 l.type === "fill" &&
                 sourceLayer !== undefined &&
@@ -327,7 +334,9 @@ export function injectFeatures(
     const src = vectorSourceId(nextStyle);
     // An empty colour would fail MapLibre's style validation, so buildings wait
     // for the first features push (which always carries the theme colour).
-    const buildingColor = styleBuildingColorOrNull(nextStyle) ?? features.buildingColor;
+    const buildingColor = features.accent
+        ? features.buildingColor || features.accent.building
+        : (styleBuildingColorOrNull(nextStyle) ?? features.buildingColor);
     if (features.buildings && features.buildingColor && src) {
         // Insert beneath the first label (symbol) layer so labels stay on top.
         const firstSymbol = nextStyle.layers.find((l) => l.type === "symbol");

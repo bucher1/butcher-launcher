@@ -43,7 +43,11 @@ internal class ButcherSettingsRepository private constructor(
     suspend fun update(transform: (ButcherSettings) -> ButcherSettings) {
         dataStore.edit { prefs ->
             val next = transform(fromPreferences(prefs))
-            prefs[KEY_THEME_MODE] = next.themeMode.name
+            prefs[KEY_THEME_MODE] = if (next.themePreset.isDark) ThemeMode.DARK.name else ThemeMode.LIGHT.name
+            prefs[KEY_THEME_PRESET] = next.themePreset.name
+            prefs[KEY_DAY_THEME_PRESET] = next.dayThemePreset.name
+            prefs[KEY_NIGHT_THEME_PRESET] = next.nightThemePreset.name
+            prefs[KEY_HUD_LAYOUT] = next.hudLayout.name
             prefs[KEY_AUTO_DAY_NIGHT] = next.autoDayNightTheme
             prefs[KEY_SPEED_UNIT] = next.speedUnit.name
             prefs[KEY_TEMP_UNIT] = next.tempUnit.name
@@ -109,12 +113,19 @@ internal class ButcherSettingsRepository private constructor(
 
     private fun fromPreferences(prefs: Preferences): ButcherSettings {
         val defaults = ButcherSettings()
+        val legacyMode = enumOrDefault(prefs[KEY_THEME_MODE], defaults.themeMode)
+        val defaultPresetForLegacy =
+            if (legacyMode == ThemeMode.LIGHT) ThemePreset.ARCTIC_SILVER else defaults.themePreset
         val legacyAutoHide = prefs[KEY_MUSIC_AUTO_HIDE]
         val autoHideSec =
             prefs[KEY_MUSIC_AUTO_HIDE_SECONDS]?.coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
                 ?: if (legacyAutoHide == false) 0 else defaults.musicAutoHideSeconds
         return ButcherSettings(
-            themeMode = enumOrDefault(prefs[KEY_THEME_MODE], defaults.themeMode),
+            themeMode = legacyMode,
+            themePreset = enumOrDefault(prefs[KEY_THEME_PRESET], defaultPresetForLegacy),
+            dayThemePreset = enumOrDefault(prefs[KEY_DAY_THEME_PRESET], defaults.dayThemePreset),
+            nightThemePreset = enumOrDefault(prefs[KEY_NIGHT_THEME_PRESET], defaults.nightThemePreset),
+            hudLayout = enumOrDefault(prefs[KEY_HUD_LAYOUT], defaults.hudLayout),
             autoDayNightTheme = prefs[KEY_AUTO_DAY_NIGHT] ?: defaults.autoDayNightTheme,
             speedUnit = enumOrDefault(prefs[KEY_SPEED_UNIT], defaults.speedUnit),
             tempUnit = enumOrDefault(prefs[KEY_TEMP_UNIT], defaults.tempUnit),
@@ -179,6 +190,10 @@ internal class ButcherSettingsRepository private constructor(
 
     companion object {
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        private val KEY_THEME_PRESET = stringPreferencesKey("theme_preset")
+        private val KEY_DAY_THEME_PRESET = stringPreferencesKey("day_theme_preset")
+        private val KEY_NIGHT_THEME_PRESET = stringPreferencesKey("night_theme_preset")
+        private val KEY_HUD_LAYOUT = stringPreferencesKey("hud_layout")
         private val KEY_AUTO_DAY_NIGHT = booleanPreferencesKey("auto_day_night_theme")
         private val KEY_SPEED_UNIT = stringPreferencesKey("speed_unit")
         private val KEY_TEMP_UNIT = stringPreferencesKey("temp_unit")

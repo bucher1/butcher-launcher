@@ -14,8 +14,10 @@ import com.butcher.launcher.core.map.readSegmentsFromDisk
 import com.butcher.launcher.core.map.tilesInBounds
 import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ButcherSettings
+import com.butcher.launcher.core.settings.HudLayoutStyle
 import com.butcher.launcher.core.settings.SpeedUnitPreference
 import com.butcher.launcher.core.settings.TempUnitPreference
+import com.butcher.launcher.core.settings.ThemePreset
 import com.butcher.launcher.core.settings.WeatherProvider
 import com.butcher.launcher.core.weather.PersistedForecast
 import com.butcher.launcher.core.weather.WeatherForecastEntry
@@ -45,6 +47,10 @@ class ButcherCoreTests {
         assertEquals(SpeedUnitPreference.KMH, defaults.speedUnit)
         assertEquals(TempUnitPreference.CELSIUS, defaults.tempUnit)
         assertEquals(WeatherProvider.LIVE_METAR_OPEN_METEO, defaults.weatherProvider)
+        assertEquals(ThemePreset.OBSIDIAN_STEEL, defaults.themePreset)
+        assertEquals(ThemePreset.ARCTIC_SILVER, defaults.dayThemePreset)
+        assertEquals(ThemePreset.OBSIDIAN_STEEL, defaults.nightThemePreset)
+        assertEquals(HudLayoutStyle.FLOATING_GLASS, defaults.hudLayout)
         assertEquals(0, defaults.overspeedBufferUnits)
         assertFalse(defaults.allowMeteredDownloads)
         assertFalse(defaults.onboardingCompleted)

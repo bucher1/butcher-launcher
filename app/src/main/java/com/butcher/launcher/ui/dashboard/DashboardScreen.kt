@@ -1,7 +1,6 @@
 package com.butcher.launcher.ui.dashboard
 
 import android.os.SystemClock
-import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -13,7 +12,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,7 +28,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -44,8 +41,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,13 +54,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -77,8 +67,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.zIndex
-import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -93,7 +81,7 @@ import com.butcher.launcher.core.map.OfflineMapTileCache
 import com.butcher.launcher.core.music.MusicState
 import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ButcherSettings
-import com.butcher.launcher.core.settings.ClockFormatPreference
+import com.butcher.launcher.core.settings.HudLayoutStyle
 import com.butcher.launcher.core.settings.MAX_WIDGET_SCALE
 import com.butcher.launcher.core.settings.MIN_WIDGET_SCALE
 import com.butcher.launcher.core.weather.WeatherForecastSummary
@@ -102,9 +90,7 @@ import com.butcher.launcher.ui.drawer.AppDrawerSheet
 import com.butcher.launcher.ui.map.ButcherMapView
 import com.butcher.launcher.ui.map.MapCameraParams
 import com.butcher.launcher.ui.settings.SettingsSheet
-import com.butcher.launcher.ui.theme.GraphiteHairlineDark
-import com.butcher.launcher.ui.theme.GraphiteHairlineLight
-import com.butcher.launcher.ui.theme.LocalButcherDarkTheme
+import com.butcher.launcher.ui.theme.LocalButcherThemeSpec
 import com.butcher.launcher.ui.theme.butcherGlass
 import com.composables.icons.lucide.Bell
 import com.composables.icons.lucide.Car
@@ -119,7 +105,6 @@ import com.composables.icons.lucide.CloudSun
 import com.composables.icons.lucide.Compass
 import com.composables.icons.lucide.Globe
 import com.composables.icons.lucide.House
-import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.LocateFixed
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.MapPin
@@ -134,7 +119,6 @@ import com.composables.icons.lucide.Phone
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RotateCcw
-import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.SkipBack
 import com.composables.icons.lucide.SkipForward
 import com.composables.icons.lucide.Sun
@@ -209,6 +193,25 @@ internal fun DashboardScreen(
             show3dBuildings = state.settings.show3dBuildings,
         )
 
+    val onRecenter: () -> Unit = {
+        recenterNonce++
+        isFollowing = true
+    }
+    val onToggleNorthUp: () -> Unit = {
+        onUpdateSettings { it.copy(northUp = !it.northUp) }
+    }
+    val onZoomIn: () -> Unit = {
+        onUpdateSettings { it.copy(mapZoom = (it.mapZoom + 0.5f).coerceAtMost(18.5f)) }
+    }
+    val onZoomOut: () -> Unit = {
+        onUpdateSettings { it.copy(mapZoom = (it.mapZoom - 0.5f).coerceAtLeast(12f)) }
+    }
+    val onWeatherClick: () -> Unit = {
+        if (state.weatherForecast != null) {
+            showWeatherForecast = true
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         // 1. Full-bleed center-locked 3D map — registered as the Haze frosted-glass backdrop source.
         ButcherMapView(
@@ -240,7 +243,7 @@ internal fun DashboardScreen(
             }
         }
 
-        // 2. Butcher Graphite HUD — clean smoked glass, zero Wi-Fi/cellular/Bluetooth/GPS icons.
+        // 2. Active HUD Layout (6 selectable designs × 7 color presets)
         BoxWithConstraints(
             modifier =
                 Modifier
@@ -248,117 +251,221 @@ internal fun DashboardScreen(
                     .safeDrawingPadding()
                     .padding(horizontal = 20.dp, vertical = 14.dp),
         ) {
-            val dockScale = state.settings.dockScale.coerceIn(MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
-            val musicScale = state.settings.musicScale.coerceIn(MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
-            val dockSlots = state.dockItems.size + 2
-            val estimatedDockHalfWidth = (((dockSlots * 46 + (dockSlots - 1) * 8 + 24) / 2f) * dockScale).dp
-            val availableMusicBaseDp = (maxWidth / 2 - estimatedDockHalfWidth - 12.dp).coerceAtLeast(180.dp)
-            val musicMaxWidth = (availableMusicBaseDp / musicScale).coerceIn(160.dp, 380.dp)
-
-            // Top-left: Single-line smoked glass pill (Clock · Date | Weather) + first-run GPS prompt
-            Box(modifier = Modifier.align(Alignment.TopStart)) {
-                ScaledWidget(scale = state.settings.statusBarScale) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        GraphiteStatusBar(
-                            nowEpochMs = state.nowEpochMs,
-                            settings = state.settings,
-                            weather = state.weather,
-                            hazeState = hazeState,
-                            onWeatherClick = {
-                                if (state.weatherForecast != null) {
-                                    showWeatherForecast = true
-                                }
-                            },
-                        )
-                        if (!state.hasLocationPermission) {
-                            GraphiteLocationPromptPill(
-                                hazeState = hazeState,
-                                onRequestLocationPermission = onRequestLocationPermission,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Middle-right: Auto-hiding vertical Map Controls
-            AnimatedVisibility(
-                visible = showMapControls || !isFollowing,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.align(Alignment.CenterEnd),
-            ) {
-                ScaledWidget(scale = state.settings.mapControlsScale) {
-                    GraphiteMapControls(
+            when (state.settings.hudLayout) {
+                HudLayoutStyle.INTEGRATED_CONSOLE -> {
+                    IntegratedConsoleHud(
+                        state = state,
+                        hazeState = hazeState,
+                        musicVisible = musicVisible,
+                        showMapControls = showMapControls,
                         isFollowing = isFollowing,
-                        northUp = state.settings.northUp,
-                        hazeState = hazeState,
-                        onRecenter = {
-                            recenterNonce++
-                            isFollowing = true
-                        },
-                        onToggleNorthUp = {
-                            onUpdateSettings { it.copy(northUp = !it.northUp) }
-                        },
-                        onZoomIn = {
-                            onUpdateSettings { it.copy(mapZoom = (it.mapZoom + 0.5f).coerceAtMost(18.5f)) }
-                        },
-                        onZoomOut = {
-                            onUpdateSettings { it.copy(mapZoom = (it.mapZoom - 0.5f).coerceAtLeast(12f)) }
-                        },
-                    )
-                }
-            }
-
-            // Bottom-left: Compact horizontal music bar
-            AnimatedVisibility(
-                visible = musicVisible,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.align(Alignment.BottomStart),
-            ) {
-                ScaledWidget(scale = musicScale) {
-                    GraphiteMusicBar(
-                        music = state.music,
-                        hazeState = hazeState,
-                        maxWidth = musicMaxWidth,
-                        onPlayPause = onMusicPlayPause,
-                        onNext = onMusicNext,
-                        onPrev = onMusicPrev,
+                        onWeatherClick = onWeatherClick,
+                        onTripClick = { showTripStats = true },
+                        onRequestLocationPermission = onRequestLocationPermission,
+                        onRecenter = onRecenter,
+                        onToggleNorthUp = onToggleNorthUp,
+                        onZoomIn = onZoomIn,
+                        onZoomOut = onZoomOut,
+                        onMusicPlayPause = onMusicPlayPause,
+                        onMusicNext = onMusicNext,
+                        onMusicPrev = onMusicPrev,
                         onOpenMediaAccess = onOpenMediaAccessSettings,
-                    )
-                }
-            }
-
-            // Bottom-center: Center-locked Speedometer Pill + Slim Floating Dock
-            Column(
-                modifier = Modifier.align(Alignment.BottomCenter),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ScaledWidget(scale = state.settings.speedometerScale) {
-                    GraphiteSpeedPill(
-                        speed = state.displaySpeed,
-                        useMph = state.useMph,
-                        speedLimit = state.speedLimitDisplay,
-                        overspeedBufferUnits = state.settings.overspeedBufferUnits,
-                        hazeState = hazeState,
-                        onClick = { showTripStats = true },
-                    )
-                }
-                ScaledWidget(scale = dockScale) {
-                    GraphiteDockBar(
-                        dockItems = state.dockItems,
-                        monochromeIcons = state.settings.monochromeDockIcons,
-                        hazeState = hazeState,
                         onLaunchApp = onLaunchApp,
                         onLaunchShortcut = onLaunchDockShortcut,
                         onReorderDock = onReorderDock,
                         onOpenDrawer = { showDrawer = true },
                         onOpenSettings = { showSettings = true },
                     )
+                }
+
+                HudLayoutStyle.SPLIT_DECK -> {
+                    SplitDeckSidebarHud(
+                        state = state,
+                        hazeState = hazeState,
+                        musicVisible = musicVisible,
+                        showMapControls = showMapControls,
+                        isFollowing = isFollowing,
+                        onWeatherClick = onWeatherClick,
+                        onTripClick = { showTripStats = true },
+                        onRequestLocationPermission = onRequestLocationPermission,
+                        onRecenter = onRecenter,
+                        onToggleNorthUp = onToggleNorthUp,
+                        onZoomIn = onZoomIn,
+                        onZoomOut = onZoomOut,
+                        onMusicPlayPause = onMusicPlayPause,
+                        onMusicNext = onMusicNext,
+                        onMusicPrev = onMusicPrev,
+                        onOpenMediaAccess = onOpenMediaAccessSettings,
+                        onLaunchApp = onLaunchApp,
+                        onLaunchShortcut = onLaunchDockShortcut,
+                        onReorderDock = onReorderDock,
+                        onOpenDrawer = { showDrawer = true },
+                        onOpenSettings = { showSettings = true },
+                    )
+                }
+
+                HudLayoutStyle.HORIZON_MINIMAL -> {
+                    HorizonMinimalHud(
+                        state = state,
+                        hazeState = hazeState,
+                        musicVisible = musicVisible,
+                        showMapControls = showMapControls,
+                        isFollowing = isFollowing,
+                        onWeatherClick = onWeatherClick,
+                        onTripClick = { showTripStats = true },
+                        onRequestLocationPermission = onRequestLocationPermission,
+                        onRecenter = onRecenter,
+                        onToggleNorthUp = onToggleNorthUp,
+                        onZoomIn = onZoomIn,
+                        onZoomOut = onZoomOut,
+                        onMusicPlayPause = onMusicPlayPause,
+                        onMusicNext = onMusicNext,
+                        onMusicPrev = onMusicPrev,
+                        onOpenMediaAccess = onOpenMediaAccessSettings,
+                        onLaunchApp = onLaunchApp,
+                        onLaunchShortcut = onLaunchDockShortcut,
+                        onReorderDock = onReorderDock,
+                        onOpenDrawer = { showDrawer = true },
+                        onOpenSettings = { showSettings = true },
+                    )
+                }
+
+                HudLayoutStyle.VERTICAL_RAIL -> {
+                    VerticalDriverRailHud(
+                        state = state,
+                        hazeState = hazeState,
+                        musicVisible = musicVisible,
+                        showMapControls = showMapControls,
+                        isFollowing = isFollowing,
+                        onWeatherClick = onWeatherClick,
+                        onTripClick = { showTripStats = true },
+                        onRequestLocationPermission = onRequestLocationPermission,
+                        onRecenter = onRecenter,
+                        onToggleNorthUp = onToggleNorthUp,
+                        onZoomIn = onZoomIn,
+                        onZoomOut = onZoomOut,
+                        onMusicPlayPause = onMusicPlayPause,
+                        onMusicNext = onMusicNext,
+                        onMusicPrev = onMusicPrev,
+                        onOpenMediaAccess = onOpenMediaAccessSettings,
+                        onLaunchApp = onLaunchApp,
+                        onLaunchShortcut = onLaunchDockShortcut,
+                        onReorderDock = onReorderDock,
+                        onOpenDrawer = { showDrawer = true },
+                        onOpenSettings = { showSettings = true },
+                    )
+                }
+
+                HudLayoutStyle.FLOATING_GLASS,
+                HudLayoutStyle.SPORT_GAUGE,
+                -> {
+                    val dockScale = state.settings.dockScale.coerceIn(MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
+                    val musicScale = state.settings.musicScale.coerceIn(MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
+                    val dockSlots = state.dockItems.size.coerceAtLeast(2)
+                    val estimatedDockHalfWidth = (((dockSlots * 46 + (dockSlots - 1) * 8 + 24) / 2f) * dockScale).dp
+                    val availableMusicBaseDp = (maxWidth / 2 - estimatedDockHalfWidth - 12.dp).coerceAtLeast(180.dp)
+                    val musicMaxWidth = (availableMusicBaseDp / musicScale).coerceIn(160.dp, 380.dp)
+
+                    Box(modifier = Modifier.align(Alignment.TopStart)) {
+                        ScaledWidget(scale = state.settings.statusBarScale) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                GraphiteStatusBar(
+                                    nowEpochMs = state.nowEpochMs,
+                                    settings = state.settings,
+                                    weather = state.weather,
+                                    hazeState = hazeState,
+                                    onWeatherClick = onWeatherClick,
+                                )
+                                if (!state.hasLocationPermission) {
+                                    GraphiteLocationPromptPill(
+                                        hazeState = hazeState,
+                                        onRequestLocationPermission = onRequestLocationPermission,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = showMapControls || !isFollowing,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    ) {
+                        ScaledWidget(scale = state.settings.mapControlsScale) {
+                            GraphiteMapControls(
+                                isFollowing = isFollowing,
+                                northUp = state.settings.northUp,
+                                hazeState = hazeState,
+                                onRecenter = onRecenter,
+                                onToggleNorthUp = onToggleNorthUp,
+                                onZoomIn = onZoomIn,
+                                onZoomOut = onZoomOut,
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = musicVisible,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.align(Alignment.BottomStart),
+                    ) {
+                        ScaledWidget(scale = musicScale) {
+                            GraphiteMusicBar(
+                                music = state.music,
+                                hazeState = hazeState,
+                                maxWidth = musicMaxWidth,
+                                onPlayPause = onMusicPlayPause,
+                                onNext = onMusicNext,
+                                onPrev = onMusicPrev,
+                                onOpenMediaAccess = onOpenMediaAccessSettings,
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ScaledWidget(scale = state.settings.speedometerScale) {
+                            if (state.settings.hudLayout == HudLayoutStyle.SPORT_GAUGE) {
+                                SportGaugeSpeedometer(
+                                    speed = state.displaySpeed,
+                                    useMph = state.useMph,
+                                    speedLimit = state.speedLimitDisplay,
+                                    overspeedBufferUnits = state.settings.overspeedBufferUnits,
+                                    hazeState = hazeState,
+                                    onClick = { showTripStats = true },
+                                )
+                            } else {
+                                GraphiteSpeedPill(
+                                    speed = state.displaySpeed,
+                                    useMph = state.useMph,
+                                    speedLimit = state.speedLimitDisplay,
+                                    overspeedBufferUnits = state.settings.overspeedBufferUnits,
+                                    hazeState = hazeState,
+                                    onClick = { showTripStats = true },
+                                )
+                            }
+                        }
+                        ScaledWidget(scale = dockScale) {
+                            UnifiedDraggableDock(
+                                dockItems = state.dockItems,
+                                monochromeIcons = state.settings.monochromeDockIcons,
+                                hazeState = hazeState,
+                                onLaunchApp = onLaunchApp,
+                                onLaunchShortcut = onLaunchDockShortcut,
+                                onReorderDock = onReorderDock,
+                                onOpenDrawer = { showDrawer = true },
+                                onOpenSettings = { showSettings = true },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -439,7 +546,7 @@ internal fun DashboardScreen(
 }
 
 @Composable
-private fun ScaledWidget(
+internal fun ScaledWidget(
     scale: Float,
     content: @Composable () -> Unit,
 ) {
@@ -453,7 +560,7 @@ private fun ScaledWidget(
 }
 
 @Composable
-private fun GraphiteStatusBar(
+internal fun GraphiteStatusBar(
     nowEpochMs: Long,
     settings: ButcherSettings,
     weather: WeatherSnapshot?,
@@ -461,28 +568,8 @@ private fun GraphiteStatusBar(
     onWeatherClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val isDark = LocalButcherDarkTheme.current
-    val is24h =
-        when (settings.clockFormat) {
-            ClockFormatPreference.AUTO -> DateFormat.is24HourFormat(context)
-            ClockFormatPreference.H12 -> false
-            ClockFormatPreference.H24 -> true
-        }
-    val dateObj = remember(nowEpochMs) { Date(nowEpochMs) }
-    val timeDigits =
-        remember(nowEpochMs, is24h) {
-            SimpleDateFormat(if (is24h) "HH:mm" else "h:mm", Locale.getDefault()).format(dateObj)
-        }
-    val amPm =
-        remember(nowEpochMs, is24h) {
-            if (is24h) "" else SimpleDateFormat("a", Locale.getDefault()).format(dateObj).uppercase(Locale.getDefault())
-        }
-    val dateText =
-        remember(nowEpochMs) {
-            SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(dateObj).uppercase(Locale.getDefault())
-        }
-    val dividerColor = if (isDark) GraphiteHairlineDark else GraphiteHairlineLight
+    val themeSpec = LocalButcherThemeSpec.current
+    val clock = rememberClockDisplayParts(nowEpochMs, settings.clockFormat)
 
     Row(
         modifier =
@@ -497,7 +584,7 @@ private fun GraphiteStatusBar(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = timeDigits,
+                text = clock.timeDigits,
                 style =
                     TextStyle(
                         fontSize = 28.sp,
@@ -507,9 +594,9 @@ private fun GraphiteStatusBar(
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
             )
-            if (amPm.isNotEmpty()) {
+            if (clock.amPm.isNotEmpty()) {
                 Text(
-                    text = amPm,
+                    text = clock.amPm,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Normal,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -520,7 +607,7 @@ private fun GraphiteStatusBar(
 
         if (settings.showDateWithClock) {
             Text(
-                text = dateText,
+                text = clock.dateText,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Normal,
                 letterSpacing = 0.6.sp,
@@ -534,7 +621,7 @@ private fun GraphiteStatusBar(
                     Modifier
                         .width(1.dp)
                         .height(20.dp)
-                        .background(dividerColor),
+                        .background(themeSpec.glassHairline),
             )
             val useF = settings.resolveUseFahrenheit()
             val tempDisplay = celsiusToDisplayTemp(weather.temperatureC, useF)
@@ -570,7 +657,7 @@ private fun GraphiteStatusBar(
 }
 
 @Composable
-private fun GraphiteSpeedPill(
+internal fun GraphiteSpeedPill(
     speed: Int,
     useMph: Boolean,
     speedLimit: Int?,
@@ -627,32 +714,13 @@ private fun GraphiteSpeedPill(
 
         if (speedLimit != null) {
             val exceeded = overspeedBufferUnits > 0 && speed > speedLimit + overspeedBufferUnits
-            Box(
-                modifier =
-                    Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(if (exceeded) Color(0xFFDC2626) else Color.White)
-                        .border(width = 4.dp, color = Color(0xFFDC2626), shape = CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = speedLimit.toString(),
-                    style =
-                        TextStyle(
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum",
-                            color = if (exceeded) Color.White else Color(0xFF0F172A),
-                        ),
-                )
-            }
+            SpeedLimitBadge(speedLimit = speedLimit, exceeded = exceeded, size = 46.dp)
         }
     }
 }
 
 @Composable
-private fun GraphiteMusicBar(
+internal fun GraphiteMusicBar(
     music: MusicState,
     hazeState: HazeState,
     maxWidth: Dp,
@@ -662,6 +730,7 @@ private fun GraphiteMusicBar(
     onOpenMediaAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val themeSpec = LocalButcherThemeSpec.current
     var nowElapsedMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(music.isPlaying, music.positionUpdateElapsedMs) {
         nowElapsedMs = SystemClock.elapsedRealtime()
@@ -821,7 +890,7 @@ private fun GraphiteMusicBar(
                     Spacer(modifier = Modifier.height(7.dp))
                     SlimProgressTrack(
                         progress = progress,
-                        activeColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                        activeColor = themeSpec.accent,
                         trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f),
                         modifier = Modifier.fillMaxWidth().height(8.dp),
                     )
@@ -858,7 +927,7 @@ private fun GraphiteMusicBar(
 }
 
 @Composable
-private fun SlimProgressTrack(
+internal fun SlimProgressTrack(
     progress: Float,
     activeColor: Color,
     trackColor: Color,
@@ -896,7 +965,7 @@ private fun SlimProgressTrack(
 }
 
 @Composable
-private fun GraphiteMapControls(
+internal fun GraphiteMapControls(
     isFollowing: Boolean,
     northUp: Boolean,
     hazeState: HazeState,
@@ -948,194 +1017,6 @@ private fun GraphiteMapControls(
                 contentDescription = stringResource(R.string.map_zoom_out),
                 tint = MaterialTheme.colorScheme.onSurface,
             )
-        }
-    }
-}
-
-@Composable
-private fun GraphiteDockBar(
-    dockItems: List<DockItem>,
-    monochromeIcons: Boolean,
-    hazeState: HazeState,
-    onLaunchApp: (AppEntry) -> Unit,
-    onLaunchShortcut: (DockShortcutKind) -> Unit,
-    onReorderDock: (List<String>) -> Unit,
-    onOpenDrawer: () -> Unit,
-    onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
-    val slotStridePx = with(density) { 54.dp.toPx() }
-
-    var localItems by remember { mutableStateOf(dockItems) }
-    var draggingId by remember { mutableStateOf<String?>(null) }
-    var dragOffsetX by remember { mutableFloatStateOf(0f) }
-
-    val latestDockItems by rememberUpdatedState(dockItems)
-    val latestOnReorder by rememberUpdatedState(onReorderDock)
-
-    LaunchedEffect(dockItems, draggingId) {
-        if (draggingId == null) {
-            localItems = dockItems
-        }
-    }
-
-    Row(
-        modifier =
-            modifier
-                .butcherGlass(shape = RoundedCornerShape(20.dp), hazeState = hazeState)
-                .padding(horizontal = 12.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // Fixed far-left: App Drawer
-        IconButton(onClick = onOpenDrawer, modifier = Modifier.size(46.dp)) {
-            Icon(
-                imageVector = Lucide.LayoutGrid,
-                contentDescription = stringResource(R.string.drawer_title),
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                modifier = Modifier.size(20.dp),
-            )
-        }
-
-        // Draggable middle icons (Apps & Optional Shortcuts)
-        localItems.forEach { item ->
-            key(item.id) {
-                val isDragging = draggingId == item.id
-                Box(
-                    modifier =
-                        Modifier
-                            .size(46.dp)
-                            .zIndex(if (isDragging) 1f else 0f)
-                            .graphicsLayer {
-                                translationX = if (isDragging) dragOffsetX else 0f
-                                val scale = if (isDragging) 1.16f else 1f
-                                scaleX = scale
-                                scaleY = scale
-                            }.clip(CircleShape)
-                            .then(
-                                if (isDragging) {
-                                    Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
-                                } else {
-                                    Modifier
-                                },
-                            ).clickable(enabled = draggingId == null) {
-                                when (item) {
-                                    is DockItem.App -> onLaunchApp(item.app)
-                                    is DockItem.Shortcut -> onLaunchShortcut(item.kind)
-                                }
-                            }.pointerInput(item.id, slotStridePx) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = {
-                                        draggingId = item.id
-                                        dragOffsetX = 0f
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    },
-                                    onDragEnd = {
-                                        val finalIds = localItems.map { it.id }
-                                        draggingId = null
-                                        dragOffsetX = 0f
-                                        latestOnReorder(finalIds)
-                                    },
-                                    onDragCancel = {
-                                        draggingId = null
-                                        dragOffsetX = 0f
-                                        localItems = latestDockItems
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        dragOffsetX += dragAmount.x
-                                        val currentIndex = localItems.indexOfFirst { it.id == item.id }
-                                        if (currentIndex >= 0) {
-                                            if (dragOffsetX > slotStridePx * 0.55f &&
-                                                currentIndex < localItems.lastIndex
-                                            ) {
-                                                val updated = localItems.toMutableList()
-                                                val moved = updated.removeAt(currentIndex)
-                                                updated.add(currentIndex + 1, moved)
-                                                localItems = updated
-                                                dragOffsetX -= slotStridePx
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            } else if (dragOffsetX < -slotStridePx * 0.55f && currentIndex > 0) {
-                                                val updated = localItems.toMutableList()
-                                                val moved = updated.removeAt(currentIndex)
-                                                updated.add(currentIndex - 1, moved)
-                                                localItems = updated
-                                                dragOffsetX += slotStridePx
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            }
-                                        }
-                                    },
-                                )
-                            },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    DockItemIcon(item = item, monochromeIcons = monochromeIcons)
-                }
-            }
-        }
-
-        // Fixed far-right: Settings
-        IconButton(onClick = onOpenSettings, modifier = Modifier.size(46.dp)) {
-            Icon(
-                imageVector = Lucide.Settings,
-                contentDescription = stringResource(R.string.settings_title),
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun DockItemIcon(
-    item: DockItem,
-    monochromeIcons: Boolean,
-) {
-    when (item) {
-        is DockItem.Shortcut -> {
-            Icon(
-                imageVector = outlineIconForShortcut(item.kind),
-                contentDescription = item.label,
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                modifier = Modifier.size(20.dp),
-            )
-        }
-
-        is DockItem.App -> {
-            val app = item.app
-            if (monochromeIcons) {
-                Icon(
-                    imageVector = outlineIconForApp(app),
-                    contentDescription = app.label,
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                    modifier = Modifier.size(20.dp),
-                )
-            } else {
-                val iconBitmap =
-                    remember(app.packageName, app.activityName) {
-                        try {
-                            app.icon?.toBitmap(width = 72, height = 72)?.asImageBitmap()
-                        } catch (_: Exception) {
-                            null
-                        }
-                    }
-                if (iconBitmap != null) {
-                    Image(
-                        bitmap = iconBitmap,
-                        contentDescription = app.label,
-                        modifier = Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)),
-                    )
-                } else {
-                    Icon(
-                        imageVector = outlineIconForApp(app),
-                        contentDescription = app.label,
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
         }
     }
 }
@@ -1649,7 +1530,7 @@ private fun formatTripDuration(elapsedMs: Long): String {
 }
 
 @Composable
-private fun GraphiteLocationPromptPill(
+internal fun GraphiteLocationPromptPill(
     hazeState: HazeState,
     onRequestLocationPermission: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1678,7 +1559,7 @@ private fun GraphiteLocationPromptPill(
     }
 }
 
-private fun outlineIconForShortcut(kind: DockShortcutKind): ImageVector =
+internal fun outlineIconForShortcut(kind: DockShortcutKind): ImageVector =
     when (kind) {
         DockShortcutKind.PHONE -> Lucide.Phone
         DockShortcutKind.VOICE -> Lucide.Mic
@@ -1686,7 +1567,7 @@ private fun outlineIconForShortcut(kind: DockShortcutKind): ImageVector =
         DockShortcutKind.VEHICLE -> Lucide.Car
     }
 
-private fun outlineIconForApp(app: AppEntry): ImageVector {
+internal fun outlineIconForApp(app: AppEntry): ImageVector {
     val id = "${app.packageName} ${app.label}".lowercase(Locale.US)
     return when {
         "maps" in id || "waze" in id || "nav" in id || "osmand" in id || "sygic" in id -> Lucide.Navigation
@@ -1706,7 +1587,7 @@ private fun outlineIconForApp(app: AppEntry): ImageVector {
     }
 }
 
-private fun weatherSymbolIcon(symbolCode: String): ImageVector {
+internal fun weatherSymbolIcon(symbolCode: String): ImageVector {
     val code = symbolCode.lowercase(Locale.US)
     return when {
         "thunder" in code -> Lucide.CloudLightning

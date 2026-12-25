@@ -16,8 +16,8 @@ import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
 
 /**
- * Smoked dark-gray frosted glass modifier powered by Haze 2.2 real-time blur
- * with a crisp 1dp silver hairline border and Android keep-clear registration.
+ * Theme-aware frosted glass modifier powered by Haze real-time blur
+ * with a crisp 1dp hairline border and Android keep-clear registration.
  */
 @Composable
 internal fun Modifier.butcherGlass(
@@ -26,9 +26,9 @@ internal fun Modifier.butcherGlass(
     blurRadius: Dp = 22.dp,
     tintAlpha: Float = 0.72f,
 ): Modifier {
-    val isDark = LocalButcherDarkTheme.current
-    val baseSurface = if (isDark) GraphiteGlassDark else GraphiteGlassLight
-    val hairline = if (isDark) GraphiteHairlineDark else GraphiteHairlineLight
+    val spec = LocalButcherThemeSpec.current
+    val baseSurface = spec.glassSurface
+    val hairline = spec.glassHairline
     return this
         .preferKeepClear()
         .clip(shape)

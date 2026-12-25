@@ -1,8 +1,10 @@
 package com.butcher.launcher.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -57,17 +60,20 @@ import com.butcher.launcher.R
 import com.butcher.launcher.core.map.GccRegion
 import com.butcher.launcher.core.settings.ButcherSettings
 import com.butcher.launcher.core.settings.ClockFormatPreference
+import com.butcher.launcher.core.settings.HudLayoutStyle
 import com.butcher.launcher.core.settings.MAX_MUSIC_AUTO_HIDE_SECONDS
 import com.butcher.launcher.core.settings.MAX_OVERSPEED_BUFFER_UNITS
 import com.butcher.launcher.core.settings.MAX_WIDGET_SCALE
 import com.butcher.launcher.core.settings.MIN_WIDGET_SCALE
 import com.butcher.launcher.core.settings.SpeedUnitPreference
 import com.butcher.launcher.core.settings.TempUnitPreference
-import com.butcher.launcher.core.settings.ThemeMode
+import com.butcher.launcher.core.settings.ThemePreset
 import com.butcher.launcher.core.settings.WeatherProvider
 import com.butcher.launcher.ui.dashboard.DashboardUiState
+import com.butcher.launcher.ui.theme.themeSpecFor
 import com.composables.icons.lucide.Bell
 import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.Compass
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Globe
 import com.composables.icons.lucide.House
@@ -93,7 +99,8 @@ private enum class SettingsTab(
     val label: String,
     val icon: ImageVector,
 ) {
-    APPEARANCE("Appearance", Lucide.Palette),
+    THEMES("Themes", Lucide.Palette),
+    DISPLAY_MAP("Display & Map", Lucide.Compass),
     CLOCK_UNITS("Clock & Units", Lucide.Globe),
     MUSIC_DOCK("Music & Dock", Lucide.Music),
     OFFLINE_MAP("Offline Map", Lucide.Map),
@@ -125,13 +132,13 @@ internal fun SettingsSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         )
-    var activeTab by remember { mutableStateOf(SettingsTab.APPEARANCE) }
+    var activeTab by remember { mutableStateOf(SettingsTab.THEMES) }
     var showResetDialog by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        sheetMaxWidth = 860.dp,
+        sheetMaxWidth = 880.dp,
         modifier = modifier,
     ) {
         Column(
@@ -222,8 +229,15 @@ internal fun SettingsSheet(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     when (activeTab) {
-                        SettingsTab.APPEARANCE -> {
-                            AppearanceTab(
+                        SettingsTab.THEMES -> {
+                            ThemesTab(
+                                settings = state.settings,
+                                onUpdateSettings = onUpdateSettings,
+                            )
+                        }
+
+                        SettingsTab.DISPLAY_MAP -> {
+                            DisplayMapTab(
                                 settings = state.settings,
                                 onUpdateSettings = onUpdateSettings,
                             )
@@ -283,7 +297,7 @@ internal fun SettingsSheet(
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
             title = { Text("Reset all settings?") },
-            text = { Text("This restores default appearance, units, and map preferences.") },
+            text = { Text("This restores default themes, layouts, units, and map preferences.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -304,34 +318,404 @@ internal fun SettingsSheet(
 }
 
 @Composable
-private fun ColumnScope.AppearanceTab(
+private fun ColumnScope.ThemesTab(
+    settings: ButcherSettings,
+    onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "HUD Design",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = "Mix any cockpit layout with any color preset below.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val layoutPairs = HudLayoutStyle.entries.chunked(2)
+        layoutPairs.forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                rowItems.forEach { layout ->
+                    HudLayoutCard(
+                        layout = layout,
+                        selected = settings.hudLayout == layout,
+                        onClick = { onUpdateSettings { it.copy(hudLayout = layout) } },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (rowItems.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+
+    SettingSwitchRow(
+        title = "Auto Day / Night Presets",
+        subtitle = "Switch automatically between your chosen Day & Night presets at sunrise & sunset",
+        checked = settings.autoDayNightTheme,
+        onCheckedChange = { enabled -> onUpdateSettings { it.copy(autoDayNightTheme = enabled) } },
+    )
+
+    if (!settings.autoDayNightTheme) {
+        PresetSwatchSection(
+            title = "Color Presets",
+            subtitle = "Styles the map roads, water, chevron, and frosted glass HUD together.",
+            selected = settings.themePreset,
+            onSelect = { preset -> onUpdateSettings { it.copy(themePreset = preset) } },
+        )
+    } else {
+        PresetSwatchSection(
+            title = "Day Preset",
+            subtitle = "Active from sunrise to sunset.",
+            selected = settings.dayThemePreset,
+            onSelect = { preset -> onUpdateSettings { it.copy(dayThemePreset = preset) } },
+        )
+        PresetSwatchSection(
+            title = "Night Preset",
+            subtitle = "Active from sunset to sunrise.",
+            selected = settings.nightThemePreset,
+            onSelect = { preset -> onUpdateSettings { it.copy(nightThemePreset = preset) } },
+        )
+    }
+}
+
+@Composable
+private fun PresetSwatchSection(
+    title: String,
+    subtitle: String,
+    selected: ThemePreset,
+    onSelect: (ThemePreset) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val rows = ThemePreset.entries.chunked(2)
+        rows.forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                pair.forEach { preset ->
+                    ThemePresetCard(
+                        preset = preset,
+                        selected = selected == preset,
+                        onClick = { onSelect(preset) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (pair.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudLayoutCard(
+    layout: HudLayoutStyle,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val borderColor =
+        if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+        }
+    val bgColor =
+        if (selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+        }
+    Row(
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(bgColor)
+                .border(width = if (selected) 1.5.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(14.dp))
+                .clickable(onClick = onClick)
+                .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        HudLayoutMiniPreview(layout = layout)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = layout.displayName,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            )
+            Text(
+                text = layout.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (selected) {
+            Icon(
+                imageVector = Lucide.Check,
+                contentDescription = "Selected",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HudLayoutMiniPreview(layout: HudLayoutStyle) {
+    val pillColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+    val accentColor = MaterialTheme.colorScheme.primary
+    Box(
+        modifier =
+            Modifier
+                .width(56.dp)
+                .height(32.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                    shape = RoundedCornerShape(7.dp),
+                ).padding(3.dp),
+    ) {
+        when (layout) {
+            HudLayoutStyle.FLOATING_GLASS -> {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .size(18.dp, 5.dp)
+                        .clip(CircleShape)
+                        .background(pillColor),
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .size(14.dp, 6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(pillColor),
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 7.dp)
+                        .size(12.dp, 5.dp)
+                        .clip(CircleShape)
+                        .background(accentColor),
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .size(20.dp, 5.dp)
+                        .clip(CircleShape)
+                        .background(pillColor),
+                )
+            }
+
+            HudLayoutStyle.INTEGRATED_CONSOLE -> {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(accentColor.copy(alpha = 0.85f)),
+                )
+            }
+
+            HudLayoutStyle.SPORT_GAUGE -> {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .size(16.dp, 4.dp)
+                        .clip(CircleShape)
+                        .background(pillColor),
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 6.dp)
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, accentColor, CircleShape),
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .size(20.dp, 4.dp)
+                        .clip(CircleShape)
+                        .background(pillColor),
+                )
+            }
+
+            HudLayoutStyle.SPLIT_DECK -> {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxHeight()
+                        .width(16.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(accentColor.copy(alpha = 0.85f)),
+                )
+            }
+
+            HudLayoutStyle.HORIZON_MINIMAL -> {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .size(16.dp, 3.dp)
+                        .background(pillColor),
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 6.dp)
+                        .size(10.dp, 4.dp)
+                        .background(accentColor),
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .size(20.dp, 4.dp)
+                        .clip(CircleShape)
+                        .background(pillColor.copy(alpha = 0.5f)),
+                )
+            }
+
+            HudLayoutStyle.VERTICAL_RAIL -> {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxHeight()
+                        .width(7.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(accentColor.copy(alpha = 0.85f)),
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 10.dp)
+                        .size(12.dp, 6.dp)
+                        .clip(CircleShape)
+                        .background(pillColor),
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(16.dp, 6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(pillColor),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemePresetCard(
+    preset: ThemePreset,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spec = themeSpecFor(preset)
+    val borderColor =
+        if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+        }
+    val bgColor =
+        if (selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+        }
+    Row(
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(bgColor)
+                .border(width = if (selected) 1.5.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(14.dp))
+                .clickable(onClick = onClick)
+                .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // Mini swatch: map bg + road accent stripe + glass dot
+        Box(
+            modifier =
+                Modifier
+                    .size(width = 40.dp, height = 32.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(spec.swatchMapBg)
+                    .border(1.dp, spec.glassHairline, RoundedCornerShape(8.dp)),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(spec.swatchRoad),
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(4.dp)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(spec.accent),
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = preset.displayName,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            )
+            Text(
+                text = preset.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (selected) {
+            Icon(
+                imageVector = Lucide.Check,
+                contentDescription = "Selected",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.DisplayMapTab(
     settings: ButcherSettings,
     onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
 ) {
     SettingSwitchRow(
-        title = "Auto Day / Night Theme",
-        subtitle = "Switch automatically between Dark and Light at local sunrise & sunset",
-        checked = settings.autoDayNightTheme,
-        onCheckedChange = { enabled -> onUpdateSettings { it.copy(autoDayNightTheme = enabled) } },
-    )
-    if (!settings.autoDayNightTheme) {
-        SettingChoiceRow(
-            title = "Theme",
-            options = ThemeMode.entries,
-            selected = settings.themeMode,
-            labelOf = {
-                when (it) {
-                    ThemeMode.DARK -> "Dark"
-                    ThemeMode.LIGHT -> "Light"
-                    ThemeMode.SYSTEM -> "System"
-                }
-            },
-            onSelect = { mode -> onUpdateSettings { it.copy(themeMode = mode) } },
-        )
-    }
-    SettingSwitchRow(
         title = "Minimal Outline Dock Icons",
-        subtitle = "Use sleek silver-gray vector icons instead of colorful app icons",
+        subtitle = "Use sleek monochrome vector icons instead of colorful app icons",
         checked = settings.monochromeDockIcons,
         onCheckedChange = { enabled -> onUpdateSettings { it.copy(monochromeDockIcons = enabled) } },
     )
@@ -727,7 +1111,7 @@ private fun ColumnScope.MusicDockTab(
         fontWeight = FontWeight.SemiBold,
     )
     Text(
-        text = "Hold and drag any middle dock icon on the home screen to reorder.",
+        text = "Hold and drag any dock icon (including Apps & Settings) on the home screen to reorder.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -801,7 +1185,6 @@ private fun ColumnScope.OfflineMapTab(
     val cache = state.cacheState
     var selectedGcc by remember { mutableStateOf(GccRegion.BAHRAIN) }
 
-    // 1. Offline Storage Bar (human-readable MB / GB, zero raw file counts)
     val storageFraction =
         if (cache.maxCacheBytes > 0L) {
             (cache.stats.totalBytes.toFloat() / cache.maxCacheBytes.toFloat()).coerceIn(0f, 1f)
@@ -855,7 +1238,6 @@ private fun ColumnScope.OfflineMapTab(
         onCheckedChange = { enabled -> onUpdateSettings { it.copy(allowMeteredDownloads = enabled) } },
     )
 
-    // 2. Unified GCC Countries (Map + Speed Limits together, Bahrain pinned first)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = "GCC Countries (Map + Speed Limits)",
@@ -902,7 +1284,6 @@ private fun ColumnScope.OfflineMapTab(
         )
     }
 
-    // 3. Progress or action buttons
     if (cache.isCaching) {
         val targetLabel = cache.cachingLabel ?: "Map"
         if (cache.cachingSpeedLimitsPhase) {

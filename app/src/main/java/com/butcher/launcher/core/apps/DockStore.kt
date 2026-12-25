@@ -30,6 +30,10 @@ internal sealed class DockItem(
     val id: String,
     val label: String,
 ) {
+    data object Drawer : DockItem(id = "system:drawer", label = "Apps")
+
+    data object Settings : DockItem(id = "system:settings", label = "Settings")
+
     data class App(
         val app: AppEntry,
     ) : DockItem(id = "app:${app.packageName}", label = app.label)
@@ -145,7 +149,7 @@ internal class DockStore private constructor(
                 if (settings.showDockVideo) add(DockItem.Shortcut(DockShortcutKind.VIDEO))
                 if (settings.showDockVehicle) add(DockItem.Shortcut(DockShortcutKind.VEHICLE))
             }
-        val allItems = apps + shortcuts
+        val allItems = listOf(DockItem.Drawer) + apps + shortcuts + listOf(DockItem.Settings)
         if (customOrder.isEmpty()) return allItems
 
         val byId = allItems.associateBy { it.id }
@@ -153,10 +157,17 @@ internal class DockStore private constructor(
         for (id in customOrder) {
             byId[id]?.let { ordered.add(it) }
         }
+        // Preserve default anchor positions when migrating older saved orders that omitted system items.
+        if (ordered.none { it.id == DockItem.Drawer.id }) {
+            ordered.add(0, DockItem.Drawer)
+        }
         for (item in allItems) {
-            if (ordered.none { it.id == item.id }) {
+            if (item.id != DockItem.Settings.id && ordered.none { it.id == item.id }) {
                 ordered.add(item)
             }
+        }
+        if (ordered.none { it.id == DockItem.Settings.id }) {
+            ordered.add(DockItem.Settings)
         }
         return ordered
     }

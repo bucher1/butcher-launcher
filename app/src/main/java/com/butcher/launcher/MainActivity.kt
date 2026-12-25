@@ -57,7 +57,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             ButcherTheme(
-                themeMode = state.settings.themeMode,
+                themePreset = state.settings.themePreset,
+                dayThemePreset = state.settings.dayThemePreset,
+                nightThemePreset = state.settings.nightThemePreset,
                 autoDayNight = state.settings.autoDayNightTheme,
                 locationLat = state.location?.latitude,
                 locationLon = state.location?.longitude,

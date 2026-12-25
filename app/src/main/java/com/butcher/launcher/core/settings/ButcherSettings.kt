@@ -10,6 +10,32 @@ internal enum class ThemeMode {
     SYSTEM,
 }
 
+internal enum class ThemePreset(
+    val displayName: String,
+    val subtitle: String,
+    val isDark: Boolean,
+) {
+    OBSIDIAN_STEEL("Obsidian Steel", "Smoked charcoal glass & silver", true),
+    ARCTIC_SILVER("Arctic Silver", "Monochrome light & slate sea", false),
+    COCKPIT_AMBER("Cockpit Amber", "Low-glare warm night amber", true),
+    MIDNIGHT_COBALT("Midnight Cobalt", "Deep navy glass & ice blue", true),
+    EMERALD_CARBON("Emerald Carbon", "Matte carbon & sage emerald", true),
+    DESERT_SAND("Desert Sand", "Warm alabaster & bronze day", false),
+    CRIMSON_TRACK("Crimson Track", "Pitch black & track crimson", true),
+}
+
+internal enum class HudLayoutStyle(
+    val displayName: String,
+    val subtitle: String,
+) {
+    FLOATING_GLASS("Floating Glass", "Classic smoked-glass pills"),
+    INTEGRATED_CONSOLE("Integrated Console", "Full-width bottom bar, open map"),
+    SPORT_GAUGE("Sport Gauge Dial", "Circular speed arc & dock"),
+    SPLIT_DECK("Split-Deck Sidebar", "Left telemetry column, pure map"),
+    HORIZON_MINIMAL("Horizon Minimal", "Borderless floating typography"),
+    VERTICAL_RAIL("Vertical Driver Rail", "Left driver-side vertical dock"),
+}
+
 internal enum class SpeedUnitPreference {
     AUTO,
     KMH,
@@ -47,6 +73,10 @@ internal const val MAX_OVERSPEED_BUFFER_UNITS = 30
 
 internal data class ButcherSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
+    val themePreset: ThemePreset = ThemePreset.OBSIDIAN_STEEL,
+    val dayThemePreset: ThemePreset = ThemePreset.ARCTIC_SILVER,
+    val nightThemePreset: ThemePreset = ThemePreset.OBSIDIAN_STEEL,
+    val hudLayout: HudLayoutStyle = HudLayoutStyle.FLOATING_GLASS,
     val autoDayNightTheme: Boolean = false,
     val speedUnit: SpeedUnitPreference = SpeedUnitPreference.KMH,
     val tempUnit: TempUnitPreference = TempUnitPreference.CELSIUS,
