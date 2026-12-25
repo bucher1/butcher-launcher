@@ -114,6 +114,8 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
             center: [0, 0],
             zoom: 1,
             attributionControl: false,
+            fadeDuration: 0,
+            maxTileCacheSize: 120,
             // Every request the upstream origin would receive — tiles, sprites,
             // glyphs, hosted styles, the bundled styles' sources — goes to the
             // configured host instead, so a mirror needs no style rewriting.
@@ -218,115 +220,7 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
         // The long press that picks a destination (osm-long-press.ts).
         installLongPress(liveMap, report);
 
-        const NON_DRIVEABLE_CLASSES = new Set([
-            "path",
-            "track",
-            "footway",
-            "pedestrian",
-            "cycleway",
-            "steps",
-            "rail",
-            "transit",
-            "ferry",
-            "aerialway",
-            "raceway",
-        ]);
-
-        function snapToRenderedRoad(
-            lat: number,
-            lon: number,
-            headingDeg: number,
-        ): { lat: number; lon: number } {
-            if (!liveMap.isStyleLoaded()) return { lat, lon };
-            const pt = liveMap.project([lon, lat]);
-            if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return { lat, lon };
-            const r = 28;
-            const features = liveMap.queryRenderedFeatures([
-                [pt.x - r, pt.y - r],
-                [pt.x + r, pt.y + r],
-            ]);
-            const cosLat = Math.max(0.1, Math.cos((lat * Math.PI) / 180));
-            const metersPerDegLat = 111320;
-            const hasHeading = Number.isFinite(headingDeg) && headingDeg >= 0;
-            const best = { score: 28, lat, lon, found: false };
-
-            const considerLine = (coords: readonly (readonly number[])[]): void => {
-                for (const idx of coords.keys()) {
-                    if (idx + 1 >= coords.length) break;
-                    const p1 = coords[idx];
-                    const p2 = coords[idx + 1];
-                    if (p1.length < 2 || p2.length < 2) continue;
-                    const ax = (p1[0] - lon) * metersPerDegLat * cosLat;
-                    const ay = (p1[1] - lat) * metersPerDegLat;
-                    const bx = (p2[0] - lon) * metersPerDegLat * cosLat;
-                    const by = (p2[1] - lat) * metersPerDegLat;
-                    const dx = bx - ax;
-                    const dy = by - ay;
-                    const lenSq = dx * dx + dy * dy;
-                    if (lenSq < 1e-4) continue;
-                    const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq));
-                    const px = ax + t * dx;
-                    const py = ay + t * dy;
-                    const dist = Math.hypot(px, py);
-                    if (dist > 26) continue;
-                    const segBearing = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
-                    const rawDiff = hasHeading ? Math.abs(headingDeg - segBearing) % 360 : 0;
-                    const acute = rawDiff > 180 ? 360 - rawDiff : rawDiff;
-                    const biDiff = acute > 90 ? 180 - acute : acute;
-                    const penalty = hasHeading ? (biDiff > 45 ? 18 : biDiff * 0.12) : 0;
-                    const score = dist + penalty;
-                    if (score < best.score) {
-                        best.score = score;
-                        best.lon = p1[0] + t * (p2[0] - p1[0]);
-                        best.lat = p1[1] + t * (p2[1] - p1[1]);
-                        best.found = true;
-                    }
-                }
-            };
-
-            for (const f of features) {
-                if (f.sourceLayer !== "transportation") continue;
-                const rawCls = (f.properties as Record<string, unknown> | undefined)?.class;
-                const cls = typeof rawCls === "string" ? rawCls : "";
-                if (NON_DRIVEABLE_CLASSES.has(cls)) continue;
-                const geom = f.geometry;
-                if (geom.type === "LineString") {
-                    considerLine(geom.coordinates);
-                } else if (geom.type === "MultiLineString") {
-                    for (const line of geom.coordinates) {
-                        considerLine(line);
-                    }
-                }
-            }
-            return best.found ? { lat: best.lat, lon: best.lon } : { lat, lon };
-        }
-
-        window.updateCamera = (
-            lat,
-            lon,
-            heading,
-            zoom,
-            tilt,
-            markerPosPercent,
-            bottomSafeFraction,
-            speedMps,
-            accuracyMeters,
-            markerColor,
-        ) => {
-            const snapped = snapToRenderedRoad(lat, lon, heading);
-            engine.updateCamera(
-                snapped.lat,
-                snapped.lon,
-                heading,
-                zoom,
-                tilt,
-                markerPosPercent,
-                bottomSafeFraction,
-                speedMps,
-                accuracyMeters,
-                markerColor,
-            );
-        };
+        window.updateCamera = engine.updateCamera;
         window.setFollow = engine.setFollow;
         window.setNorthUp = engine.setNorthUp;
         window.onHostResume = () => {
@@ -393,6 +287,9 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
                       label: label,
                   }
                 : null;
+            const pageBg = bg || (url.includes("dark") ? "#12151A" : "#F1F5F9");
+            document.documentElement.style.background = pageBg;
+            document.body.style.background = pageBg;
             applyStyleWithFade();
         };
         // Android -> JS: flip the LIVE feature toggles (plus the

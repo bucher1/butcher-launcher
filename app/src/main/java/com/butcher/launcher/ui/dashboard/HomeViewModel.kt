@@ -236,17 +236,7 @@ internal class HomeViewModel(
                                     longitude = fix.longitude,
                                     bearingDeg = bearing,
                                 )
-                            val snapped =
-                                mapCacheManager.speedLimits
-                                    .snapToNearestRoad(fix.latitude, fix.longitude, bearing)
-                                    ?.let { (sLat, sLon) ->
-                                        Location(fix).apply {
-                                            latitude = sLat
-                                            longitude = sLon
-                                        }
-                                    }
-                                    ?: fix
-                            Triple(snapped, smoothed, limit)
+                            Triple(fix, smoothed, limit)
                         }
                     updateTripStats(fix, smoothedMps)
                     speedTelemetryState.value =
@@ -303,9 +293,14 @@ internal class HomeViewModel(
         }
     }
 
-    private fun refreshWeatherFromOfflineCache(nowEpochMs: Long) {
-        weatherRepo.currentOfflineSnapshot(nowEpochMs)?.let { weatherState.value = it }
-        weatherRepo.currentOfflineForecastSummary(nowEpochMs)?.let { weatherForecastState.value = it }
+    private suspend fun refreshWeatherFromOfflineCache(nowEpochMs: Long) {
+        val (snap, summary) =
+            withContext(Dispatchers.IO) {
+                weatherRepo.currentOfflineSnapshot(nowEpochMs) to
+                    weatherRepo.currentOfflineForecastSummary(nowEpochMs)
+            }
+        snap?.let { weatherState.value = it }
+        summary?.let { weatherForecastState.value = it }
     }
 
     private fun updateTripStats(

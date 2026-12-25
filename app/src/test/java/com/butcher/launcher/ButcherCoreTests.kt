@@ -4,17 +4,18 @@ import com.butcher.launcher.core.common.celsiusToDisplayTemp
 import com.butcher.launcher.core.common.kmhToDisplayLimit
 import com.butcher.launcher.core.common.mpsToDisplaySpeed
 import com.butcher.launcher.core.location.SpeedSmoother
+import com.butcher.launcher.core.location.isDegradedStationaryDrift
 import com.butcher.launcher.core.map.BahrainBounds
 import com.butcher.launcher.core.map.SpeedLimitSegment
 import com.butcher.launcher.core.map.boundsAround
 import com.butcher.launcher.core.map.buildSpatialGrid
+import com.butcher.launcher.core.map.defaultSpeedLimitForHighway
 import com.butcher.launcher.core.map.parseMaxSpeedKmh
 import com.butcher.launcher.core.map.parseOverpassSegments
 import com.butcher.launcher.core.map.readSegmentsFromDisk
 import com.butcher.launcher.core.map.tilesInBounds
 import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ButcherSettings
-import com.butcher.launcher.core.settings.HudFontStyle
 import com.butcher.launcher.core.settings.HudLayoutStyle
 import com.butcher.launcher.core.settings.SpeedUnitPreference
 import com.butcher.launcher.core.settings.TempUnitPreference
@@ -52,8 +53,8 @@ class ButcherCoreTests {
         assertEquals(ThemePreset.ARCTIC_SILVER, defaults.dayThemePreset)
         assertEquals(ThemePreset.OBSIDIAN_STEEL, defaults.nightThemePreset)
         assertEquals(HudLayoutStyle.FLOATING_GLASS, defaults.hudLayout)
-        assertEquals(5, HudLayoutStyle.entries.size)
-        assertEquals(HudFontStyle.INTER, defaults.hudFont)
+        assertEquals(1, HudLayoutStyle.entries.size)
+        assertTrue(defaults.showTripWhenIdle)
         assertEquals(0, defaults.musicAutoHideSeconds)
         assertEquals(0, defaults.overspeedBufferUnits)
         assertFalse(defaults.allowMeteredDownloads)
@@ -121,7 +122,19 @@ class ButcherCoreTests {
     }
 
     @Test
+    fun garageStationaryDriftLockBlocksIndoorJitterAndAllowsNormalDriving() {
+        assertTrue(isDegradedStationaryDrift(accuracyMeters = 24f, speedMps = 1.6f, distanceFromAnchorMeters = 9f))
+        assertFalse(isDegradedStationaryDrift(accuracyMeters = 24f, speedMps = 1.6f, distanceFromAnchorMeters = 20f))
+        assertFalse(isDegradedStationaryDrift(accuracyMeters = 24f, speedMps = 3.0f, distanceFromAnchorMeters = 5f))
+        assertFalse(isDegradedStationaryDrift(accuracyMeters = 8f, speedMps = 1.2f, distanceFromAnchorMeters = 3f))
+    }
+
+    @Test
     fun overpassMaxspeedParsingAndLongHighwayGridIndexingWork() {
+        assertEquals(100, defaultSpeedLimitForHighway("motorway"))
+        assertEquals(50, defaultSpeedLimitForHighway("residential"))
+        assertEquals(30, defaultSpeedLimitForHighway("living_street"))
+        assertNull(defaultSpeedLimitForHighway("footway"))
         assertEquals(80, parseMaxSpeedKmh("80"))
         assertEquals(100, parseMaxSpeedKmh("100 km/h"))
         assertEquals(113, parseMaxSpeedKmh("70 mph"))
@@ -156,14 +169,12 @@ class ButcherCoreTests {
             }
             """.trimIndent()
         val segments = parseOverpassSegments(sampleJson)
-        assertEquals(2, segments.size)
+        assertEquals(3, segments.size)
         assertEquals(80, segments.first().maxSpeedKmh)
-
-        val capped = parseOverpassSegments(StringReader(sampleJson), maxSegments = 1)
-        assertEquals(1, capped.size)
+        assertEquals(50, segments.last().maxSpeedKmh)
 
         val diskSample = "[[26.25,50.64,26.251,50.641,80]]"
-        val loaded = readSegmentsFromDisk(StringReader(diskSample))
+        val loaded = readSegmentsFromDisk(diskSample)
         assertEquals(1, loaded.size)
         assertEquals(80, loaded.first().maxSpeedKmh)
 

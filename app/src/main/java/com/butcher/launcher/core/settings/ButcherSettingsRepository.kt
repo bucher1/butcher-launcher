@@ -48,7 +48,6 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_DAY_THEME_PRESET] = next.dayThemePreset.name
             prefs[KEY_NIGHT_THEME_PRESET] = next.nightThemePreset.name
             prefs[KEY_HUD_LAYOUT] = next.hudLayout.name
-            prefs[KEY_HUD_FONT] = next.hudFont.name
             prefs[KEY_AUTO_DAY_NIGHT] = next.autoDayNightTheme
             prefs[KEY_SPEED_UNIT] = next.speedUnit.name
             prefs[KEY_TEMP_UNIT] = next.tempUnit.name
@@ -64,6 +63,7 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_MAP_TILT] = safeFloat(next.mapTiltDeg, 52f, 0f, 60f)
             prefs[KEY_MUSIC_AUTO_HIDE] = next.musicAutoHideSeconds > 0
             prefs[KEY_MUSIC_AUTO_HIDE_SECONDS] = next.musicAutoHideSeconds.coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
+            prefs[KEY_SHOW_TRIP_WHEN_IDLE] = next.showTripWhenIdle
             prefs[KEY_MONOCHROME_DOCK] = next.monochromeDockIcons
             prefs[KEY_DOCK_PHONE] = next.showDockPhone
             prefs[KEY_DOCK_VOICE] = next.showDockVoice
@@ -127,7 +127,6 @@ internal class ButcherSettingsRepository private constructor(
             dayThemePreset = enumOrDefault(prefs[KEY_DAY_THEME_PRESET], defaults.dayThemePreset),
             nightThemePreset = enumOrDefault(prefs[KEY_NIGHT_THEME_PRESET], defaults.nightThemePreset),
             hudLayout = enumOrDefault(prefs[KEY_HUD_LAYOUT], defaults.hudLayout),
-            hudFont = enumOrDefault(prefs[KEY_HUD_FONT], defaults.hudFont),
             autoDayNightTheme = prefs[KEY_AUTO_DAY_NIGHT] ?: defaults.autoDayNightTheme,
             speedUnit = enumOrDefault(prefs[KEY_SPEED_UNIT], defaults.speedUnit),
             tempUnit = enumOrDefault(prefs[KEY_TEMP_UNIT], defaults.tempUnit),
@@ -145,6 +144,7 @@ internal class ButcherSettingsRepository private constructor(
             mapTiltDeg = safeFloat(prefs[KEY_MAP_TILT], defaults.mapTiltDeg, 0f, 60f),
             musicAutoHideWhenIdle = autoHideSec > 0,
             musicAutoHideSeconds = autoHideSec,
+            showTripWhenIdle = prefs[KEY_SHOW_TRIP_WHEN_IDLE] ?: defaults.showTripWhenIdle,
             monochromeDockIcons = prefs[KEY_MONOCHROME_DOCK] ?: defaults.monochromeDockIcons,
             showDockPhone = prefs[KEY_DOCK_PHONE] ?: defaults.showDockPhone,
             showDockVoice = prefs[KEY_DOCK_VOICE] ?: defaults.showDockVoice,
@@ -196,7 +196,6 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_DAY_THEME_PRESET = stringPreferencesKey("day_theme_preset")
         private val KEY_NIGHT_THEME_PRESET = stringPreferencesKey("night_theme_preset")
         private val KEY_HUD_LAYOUT = stringPreferencesKey("hud_layout")
-        private val KEY_HUD_FONT = stringPreferencesKey("hud_font")
         private val KEY_AUTO_DAY_NIGHT = booleanPreferencesKey("auto_day_night_theme")
         private val KEY_SPEED_UNIT = stringPreferencesKey("speed_unit")
         private val KEY_TEMP_UNIT = stringPreferencesKey("temp_unit")
@@ -212,6 +211,7 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_MAP_TILT = floatPreferencesKey("map_tilt_deg")
         private val KEY_MUSIC_AUTO_HIDE = booleanPreferencesKey("music_auto_hide_when_idle")
         private val KEY_MUSIC_AUTO_HIDE_SECONDS = intPreferencesKey("music_auto_hide_seconds")
+        private val KEY_SHOW_TRIP_WHEN_IDLE = booleanPreferencesKey("show_trip_when_idle")
         private val KEY_MONOCHROME_DOCK = booleanPreferencesKey("monochrome_dock_icons")
         private val KEY_DOCK_PHONE = booleanPreferencesKey("show_dock_phone")
         private val KEY_DOCK_VOICE = booleanPreferencesKey("show_dock_voice")

@@ -58,7 +58,6 @@ class MainActivity : ComponentActivity() {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             ButcherTheme(
                 themePreset = state.settings.themePreset,
-                hudFont = state.settings.hudFont,
                 dayThemePreset = state.settings.dayThemePreset,
                 nightThemePreset = state.settings.nightThemePreset,
                 autoDayNight = state.settings.autoDayNightTheme,
@@ -101,6 +100,7 @@ class MainActivity : ComponentActivity() {
                     onMusicPlayPause = viewModel.musicRepo::togglePlayPause,
                     onMusicNext = viewModel.musicRepo::skipNext,
                     onMusicPrev = viewModel.musicRepo::skipPrevious,
+                    onMusicSeek = viewModel.musicRepo::seekTo,
                     onOpenMediaAccessSettings = {
                         try {
                             startActivity(viewModel.musicRepo.openListenerSettingsIntent())

@@ -349,7 +349,6 @@ private fun createConfiguredWebView(
         isFocusableInTouchMode = false
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        settings.offscreenPreRaster = true
         settings.userAgentString = settings.userAgentString + " " + butcherUserAgent
         webViewClient = client
         addJavascriptInterface(bridge, "butcherBridge")

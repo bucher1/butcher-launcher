@@ -151,6 +151,10 @@ internal class MusicSessionRepository private constructor(
         activeController?.transportControls?.skipToPrevious()
     }
 
+    fun seekTo(positionMs: Long) {
+        activeController?.transportControls?.seekTo(positionMs.coerceAtLeast(0L))
+    }
+
     private fun selectPrimary(controllers: List<MediaController>): MediaController? {
         if (controllers.isEmpty()) return null
         return controllers.firstOrNull {

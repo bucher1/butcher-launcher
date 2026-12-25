@@ -49,6 +49,9 @@ private const val PREFETCH_CONCURRENCY = 6
 private const val CONNECT_TIMEOUT_SECONDS = 8L
 private const val READ_TIMEOUT_SECONDS = 15L
 private const val CALL_TIMEOUT_SECONDS = 25L
+private const val LIVE_CONNECT_TIMEOUT_SECONDS = 4L
+private const val LIVE_READ_TIMEOUT_SECONDS = 6L
+private const val LIVE_CALL_TIMEOUT_SECONDS = 8L
 private const val MIN_SUCCESS_RATIO = 0.90
 internal const val MAX_CACHE_BYTES = 750L * 1024L * 1024L
 private const val EVICT_CHECK_INTERVAL = 200
@@ -134,6 +137,13 @@ internal class OfflineMapTileCache(
     private var hasTilesCached: Boolean? = null
 
     private val writeCounter = AtomicInteger(0)
+    private val liveClient: OkHttpClient =
+        client
+            .newBuilder()
+            .connectTimeout(LIVE_CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(LIVE_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(LIVE_CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
 
     fun interceptOrNull(
         url: String,
@@ -152,7 +162,13 @@ internal class OfflineMapTileCache(
                 null
             }
         }
-        val fetched = fetchAndCacheOrNull(normalized, forceRefresh = false, requireDiskWrite = false) ?: return null
+        val fetched =
+            fetchAndCacheOrNull(
+                url = normalized,
+                forceRefresh = false,
+                requireDiskWrite = false,
+                fastFail = true,
+            ) ?: return null
         return fetched.toWebResourceResponse()
     }
 
@@ -461,18 +477,22 @@ internal class OfflineMapTileCache(
         url: String,
         forceRefresh: Boolean,
         requireDiskWrite: Boolean = false,
+        fastFail: Boolean = false,
     ): CachedMapResource? {
         val normalized = normalizeUrl(url)
         if (!forceRefresh) {
             readOrNull(normalized)?.let { return it }
         }
-        val fetched = fetchRawOrNull(normalized) ?: return null
+        val fetched = fetchRawOrNull(normalized, fastFail = fastFail) ?: return null
         val written = write(normalized, fetched.body, fetched.mimeType)
         if (requireDiskWrite && !written) return null
         return fetched
     }
 
-    private fun fetchRawOrNull(url: String): CachedMapResource? {
+    private fun fetchRawOrNull(
+        url: String,
+        fastFail: Boolean = false,
+    ): CachedMapResource? {
         val request =
             try {
                 Request
@@ -485,7 +505,8 @@ internal class OfflineMapTileCache(
                 return null
             }
         return try {
-            client.newCall(request).execute().use { response ->
+            val http = if (fastFail) liveClient else client
+            http.newCall(request).execute().use { response ->
                 if (response.code == 204) {
                     return@use CachedMapResource(
                         body = ByteArray(0),

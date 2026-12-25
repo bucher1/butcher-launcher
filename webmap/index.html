@@ -11,7 +11,7 @@
             body {
                 margin: 0;
                 padding: 0;
-                background: #eaeaea;
+                background: #12151a;
             }
             html,
             body,
@@ -69,7 +69,7 @@
             }
             /* Shared marker styling (.self-marker class): applies to the
          screen-fixed chevron AND the geo-anchored clone shown while the
-         camera is detached, so colour, ripple, and stale-greying stay
+         camera is detached, so colour and stale-greying stay
          identical in both modes. */
             .self-marker {
                 pointer-events: none;
@@ -77,83 +77,36 @@
                 align-items: center;
                 justify-content: center;
             }
-            /* Live-position ripple: a fading disc per period expanding past the
-         chevron, with a ring edge so the pulse reads clearly. Coloured by
-         --marker-color (Material primary, set per fix by the backend
-         modules). */
-            /* Keep the chevron above the ripple (a positioned sibling would
-         otherwise paint over it). */
             .self-marker svg {
                 display: block;
                 position: relative;
                 z-index: 2;
-                filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.55))
-                    drop-shadow(0 0 10px var(--marker-color, #3367d6));
-            }
-            .self-marker .backing-pad {
-                position: absolute;
-                left: 50%;
-                top: 50%;
-                width: 48px;
-                height: 48px;
-                margin: -24px 0 0 -24px;
-                border-radius: 50%;
-                background: radial-gradient(
-                    circle,
-                    rgba(10, 13, 18, 0.84) 0%,
-                    rgba(10, 13, 18, 0.62) 62%,
-                    transparent 100%
-                );
-                z-index: 1;
+                filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.38));
             }
             .self-marker .halo-ring {
                 position: absolute;
                 left: 50%;
                 top: 50%;
-                width: 66px;
-                height: 66px;
-                margin: -33px 0 0 -33px;
+                width: 58px;
+                height: 58px;
+                margin: -29px 0 0 -29px;
                 border-radius: 50%;
-                border: 1.5px solid var(--marker-color, #3367d6);
+                border: 1.25px solid var(--marker-color, #e2e8f0);
                 background: radial-gradient(
                     circle,
-                    var(--marker-color, #3367d6) 0%,
+                    var(--marker-color, #e2e8f0) 0%,
                     transparent 72%
                 );
-                opacity: 0.38;
+                opacity: 0.24;
                 z-index: 1;
                 box-sizing: border-box;
             }
-            .self-marker .ripple {
-                position: absolute;
-                left: 50%;
-                top: 50%;
-                width: 84px;
-                height: 84px;
-                margin: -42px 0 0 -42px;
-                border-radius: 50%;
-                background: transparent;
-                border: 1.5px solid var(--marker-color, #3367d6);
-                box-sizing: border-box;
-                animation: marker-ripple 2.8s ease-out infinite;
-            }
-            @keyframes marker-ripple {
-                0% {
-                    transform: scale(0);
-                    opacity: 0.38;
-                }
-                100% {
-                    transform: scale(1);
-                    opacity: 0;
-                }
-            }
-            /* Position lost (a tunnel): grey the chevron whatever its colour and
-         stop the ripple. The backend modules toggle .stale from the shared
-         staleness ticker (chevron.ts). */
+            /* Position lost (a tunnel): grey the chevron whatever its colour.
+         The backend modules toggle .stale from the shared staleness ticker
+         (chevron.ts). */
             .self-marker.stale svg {
-                filter: grayscale(1);
+                filter: grayscale(1) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
             }
-            .self-marker.stale .ripple,
             .self-marker.stale .halo-ring {
                 display: none;
             }
@@ -179,9 +132,7 @@
         <div id="style-fade"><img alt="" /></div>
         <div id="self-marker" class="self-marker">
             <!-- Decorative self-location chevron; the host UI owns the accessible name. -->
-            <span class="ripple"></span>
             <span class="halo-ring"></span>
-            <span class="backing-pad"></span>
             <svg
                 width="42"
                 height="42"

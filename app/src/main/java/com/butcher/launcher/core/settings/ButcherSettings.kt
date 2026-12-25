@@ -28,23 +28,7 @@ internal enum class HudLayoutStyle(
     val displayName: String,
     val subtitle: String,
 ) {
-    FLOATING_GLASS("Femto Glass", "Crisp 8dp frosted glass tiles"),
-    INTEGRATED_CONSOLE("Integrated Console", "Full-width bottom bar, open map"),
-    SPLIT_DECK("Split-Deck Sidebar", "Left telemetry column, pure map"),
-    HORIZON_MINIMAL("Horizon Minimal", "Borderless floating typography"),
-    VERTICAL_RAIL("Vertical Driver Rail", "Left driver-side vertical dock"),
-}
-
-internal enum class HudFontStyle(
-    val displayName: String,
-    val subtitle: String,
-) {
-    INTER("Inter", "Swiss luxury minimal"),
-    SPACE_GROTESK("Space Grotesk", "Modern geometric tech"),
-    PLUS_JAKARTA_SANS("Plus Jakarta Sans", "Sleek contemporary"),
-    OSWALD("Oswald", "Condensed sport cluster"),
-    ROBOTO_MONO("Roboto Mono", "Precision telemetry"),
-    SYSTEM_DEFAULT("System (Roboto)", "Android system default"),
+    FLOATING_GLASS("Femto Glass", "Crisp translucent glass HUD over full-bleed map"),
 }
 
 internal enum class SpeedUnitPreference {
@@ -88,7 +72,6 @@ internal data class ButcherSettings(
     val dayThemePreset: ThemePreset = ThemePreset.ARCTIC_SILVER,
     val nightThemePreset: ThemePreset = ThemePreset.OBSIDIAN_STEEL,
     val hudLayout: HudLayoutStyle = HudLayoutStyle.FLOATING_GLASS,
-    val hudFont: HudFontStyle = HudFontStyle.INTER,
     val autoDayNightTheme: Boolean = false,
     val speedUnit: SpeedUnitPreference = SpeedUnitPreference.KMH,
     val tempUnit: TempUnitPreference = TempUnitPreference.CELSIUS,
@@ -105,6 +88,7 @@ internal data class ButcherSettings(
     val mapTiltDeg: Float = 52f,
     val musicAutoHideWhenIdle: Boolean = false,
     val musicAutoHideSeconds: Int = 0,
+    val showTripWhenIdle: Boolean = true,
     val monochromeDockIcons: Boolean = true,
     val showDockPhone: Boolean = false,
     val showDockVoice: Boolean = false,

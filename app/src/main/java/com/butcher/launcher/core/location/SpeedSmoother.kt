@@ -2,12 +2,13 @@ package com.butcher.launcher.core.location
 
 private const val STOP_ENTER_MPS = 0.65f
 private const val STOP_EXIT_MPS = 1.15f
-private const val EMA_ALPHA = 0.45f
+private const val ACCEL_ALPHA = 0.92f
+private const val DECEL_ALPHA = 0.80f
 private const val MAX_PLAUSIBLE_MPS = 115f
 
 /**
- * Exponential speed smoother with stop/start hysteresis so stationary GPS drift
- * stays cleanly at 0 without jitter while responsive acceleration stays crisp.
+ * Low-latency speed smoother with stop/start hysteresis so stationary GPS drift
+ * stays cleanly at 0 while acceleration and braking respond on the very next GPS tick.
  */
 internal class SpeedSmoother {
     private var smoothedMps: Float = 0f
@@ -27,7 +28,8 @@ internal class SpeedSmoother {
                 stopped = true
                 smoothedMps = 0f
             } else {
-                smoothedMps = smoothedMps + EMA_ALPHA * (raw - smoothedMps)
+                val alpha = if (raw >= smoothedMps) ACCEL_ALPHA else DECEL_ALPHA
+                smoothedMps = smoothedMps + alpha * (raw - smoothedMps)
             }
         }
         return smoothedMps

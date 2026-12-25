@@ -74,7 +74,7 @@ android {
             versionCodeEnv?.let {
                 it.toIntOrNull() ?: error("VERSION_CODE is set but not a valid integer: \"$it\"")
             } ?: 1
-        versionName = System.getenv("VERSION_NAME") ?: "0.2.11"
+        versionName = System.getenv("VERSION_NAME") ?: "0.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

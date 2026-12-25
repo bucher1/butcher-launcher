@@ -36,11 +36,38 @@ private const val KEY_HAS_BEARING = "has_bearing"
 private const val KEY_TIME = "time"
 private const val CACHED_PROVIDER = "cached"
 private const val PERSIST_THROTTLE_NANOS = 15_000_000_000L
-private const val GPS_PREFERENCE_WINDOW_NANOS = 10_000_000_000L
-private const val MAX_NETWORK_ACCURACY_METERS = 250f
+private const val GPS_PREFERENCE_WINDOW_NANOS = 30_000_000_000L
+private const val MAX_NETWORK_ACCURACY_METERS = 80f
+private const val MAX_GPS_ACCURACY_METERS = 45f
+private const val DEGRADED_ACCURACY_METERS = 18f
+private const val GARAGE_DRIFT_SPEED_MPS = 2.4f
+private const val MIN_STATIONARY_UNLOCK_METERS = 8f
+private const val ACCURACY_DEADBAND_RATIO = 0.65f
+private const val MAX_PLAUSIBLE_SPEED_MPS = 90f
+private const val TELEPORT_CHECK_WINDOW_NANOS = 15_000_000_000L
+private const val MIN_BEARING_SPEED_MPS = 1.5f
 private const val MIN_UPDATE_INTERVAL_MS = 500L
 
 private val PROVIDERS = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+
+internal fun isDegradedStationaryDrift(
+    accuracyMeters: Float?,
+    speedMps: Float?,
+    distanceFromAnchorMeters: Float?,
+): Boolean {
+    if (accuracyMeters == null || !accuracyMeters.isFinite() || accuracyMeters <= DEGRADED_ACCURACY_METERS) {
+        return false
+    }
+    val speed = speedMps?.takeIf { it.isFinite() && it >= 0f } ?: 0f
+    if (speed >= GARAGE_DRIFT_SPEED_MPS) {
+        return false
+    }
+    if (distanceFromAnchorMeters == null || !distanceFromAnchorMeters.isFinite()) {
+        return true
+    }
+    val deadbandMeters = maxOf(MIN_STATIONARY_UNLOCK_METERS, accuracyMeters * ACCURACY_DEADBAND_RATIO)
+    return distanceFromAnchorMeters < deadbandMeters
+}
 
 internal class LocationRepository private constructor(
     private val context: Context,
@@ -59,6 +86,12 @@ internal class LocationRepository private constructor(
 
     @Volatile
     private var lastGpsFixElapsedNanos: Long = Long.MIN_VALUE
+
+    @Volatile
+    private var lastAcceptedLocation: Location? = null
+
+    @Volatile
+    private var lastValidBearingDeg: Float? = null
 
     fun notifyPermissionChanged() {
         permissionRefreshes.tryEmit(Unit)
@@ -90,20 +123,79 @@ internal class LocationRepository private constructor(
                         return@filter false
                     }
                 }
+                val prevFix = lastAcceptedLocation
                 if (fix.provider == LocationManager.GPS_PROVIDER) {
+                    if (prevFix != null && fix.hasAccuracy() && fix.accuracy > MAX_GPS_ACCURACY_METERS) {
+                        return@filter false
+                    }
                     lastGpsFixElapsedNanos = nowNanos
+                }
+                if (prevFix != null && fix.provider != CACHED_PROVIDER && prevFix.provider != CACHED_PROVIDER) {
+                    val dtNanos = fix.elapsedRealtimeNanos - prevFix.elapsedRealtimeNanos
+                    if (dtNanos in 1L..TELEPORT_CHECK_WINDOW_NANOS) {
+                        val dtSec = dtNanos / 1_000_000_000f
+                        val distM = prevFix.distanceTo(fix)
+                        if (distM / dtSec > MAX_PLAUSIBLE_SPEED_MPS &&
+                            (!fix.hasAccuracy() || fix.accuracy > 15f)
+                        ) {
+                            return@filter false
+                        }
+                    }
                 }
                 if (fix.elapsedRealtimeNanos in 1L..nowNanos + 60_000_000_000L) {
                     lastAcceptedElapsedNanos = fix.elapsedRealtimeNanos
                 }
+                true
+            }.map { fix ->
+                if (fix == null) return@map null
+                val nowNanos = SystemClock.elapsedRealtimeNanos()
+                val prevFix = lastAcceptedLocation
+                val isGps = fix.provider == LocationManager.GPS_PROVIDER
+                val driftDist =
+                    if (prevFix != null && prevFix.provider != CACHED_PROVIDER) {
+                        prevFix.distanceTo(fix)
+                    } else {
+                        null
+                    }
+                val garageDrift =
+                    isGps &&
+                        isDegradedStationaryDrift(
+                            accuracyMeters = if (fix.hasAccuracy()) fix.accuracy else null,
+                            speedMps = if (fix.hasSpeed()) fix.speed else null,
+                            distanceFromAnchorMeters = driftDist,
+                        )
+                val stableBearing = lastValidBearingDeg
+                if (garageDrift) {
+                    val anchor = prevFix ?: fix
+                    if (prevFix == null) {
+                        lastAcceptedLocation = fix
+                        maybePersistFix(fix, nowNanos)
+                    }
+                    return@map Location(anchor).apply {
+                        time = fix.time
+                        elapsedRealtimeNanos = fix.elapsedRealtimeNanos
+                        speed = 0f
+                        if (stableBearing != null) bearing = stableBearing
+                    }
+                }
+
+                lastAcceptedLocation = fix
                 if (fix.provider != CACHED_PROVIDER) {
                     maybePersistFix(fix, nowNanos)
                 }
-                true
-            }.map { fix ->
-                // Never use coarse network fixes for speedometer speed readings.
-                if (fix != null && fix.provider == LocationManager.NETWORK_PROVIDER && fix.hasSpeed()) {
-                    Location(fix).apply { removeSpeed() }
+
+                val movingFastEnough = !fix.hasSpeed() || fix.speed >= MIN_BEARING_SPEED_MPS
+                val isGpsOrCached = fix.provider != LocationManager.NETWORK_PROVIDER
+                if (isGpsOrCached && fix.hasBearing() && movingFastEnough) {
+                    lastValidBearingDeg = fix.bearing
+                }
+                val needsStripSpeed = fix.provider == LocationManager.NETWORK_PROVIDER && fix.hasSpeed()
+                val needsCarryBearing = stableBearing != null && (!fix.hasBearing() || !movingFastEnough)
+                if (needsStripSpeed || needsCarryBearing) {
+                    Location(fix).apply {
+                        if (needsStripSpeed) removeSpeed()
+                        if (needsCarryBearing) bearing = stableBearing
+                    }
                 } else {
                     fix
                 }
@@ -112,14 +204,17 @@ internal class LocationRepository private constructor(
     private fun rawLocationFlow(): Flow<Location?> =
         callbackFlow {
             val manager = locationManager
-            if (manager == null ||
-                (
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) !=
-                        PackageManager.PERMISSION_GRANTED &&
-                        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) !=
-                        PackageManager.PERMISSION_GRANTED
-                )
-            ) {
+            val hasFine =
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                ) == PackageManager.PERMISSION_GRANTED
+            val hasCoarse =
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ) == PackageManager.PERMISSION_GRANTED
+            if (manager == null || (!hasFine && !hasCoarse)) {
                 val persisted = readPersistedFix()
                 trySend(persisted)
                 awaitClose {}
@@ -142,10 +237,14 @@ internal class LocationRepository private constructor(
                         val current = bestSeed
                         val isGps = cached.provider == LocationManager.GPS_PROVIDER
                         val currentIsGps = current?.provider == LocationManager.GPS_PROVIDER
-                        if (current == null ||
-                            (isGps && !currentIsGps) ||
-                            (isGps == currentIsGps && cached.elapsedRealtimeNanos > current.elapsedRealtimeNanos)
-                        ) {
+                        val shouldReplace =
+                            current == null ||
+                                (isGps && !currentIsGps) ||
+                                (
+                                    isGps == currentIsGps &&
+                                        cached.elapsedRealtimeNanos > current.elapsedRealtimeNanos
+                                )
+                        if (shouldReplace) {
                             bestSeed = cached
                         }
                     }

@@ -1,8 +1,6 @@
 package com.butcher.launcher.core.map
 
 import android.content.Context
-import android.util.JsonReader
-import android.util.JsonToken
 import android.util.Log
 import com.butcher.launcher.core.common.HttpClients
 import com.butcher.launcher.core.common.ProcessSingleton
@@ -11,12 +9,20 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Dns
 import okhttp3.FormBody
 import okhttp3.Request
 import java.io.File
-import java.io.Reader
-import java.io.StringReader
 import java.net.Inet4Address
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -43,7 +49,6 @@ private const val MAX_MATCH_DISTANCE_METERS = 35.0
 private const val MAX_BEARING_DIFF_DEG = 55.0
 private const val METERS_PER_DEG_LAT = 111_320.0
 private const val MPH_TO_KMH = 1.60934
-internal const val MAX_CACHED_SEGMENTS = 120_000
 
 internal const val REGION_BAHRAIN = "bahrain"
 internal const val REGION_CUSTOM = "custom"
@@ -215,15 +220,17 @@ internal class OfflineSpeedLimitStore(
             ensureLoaded()
             val spanDeg = max(bounds.maxLat - bounds.minLat, bounds.maxLon - bounds.minLon)
             val timeoutSec = if (spanDeg > 1.0) 50 else 35
+            val localRoadRegex =
+                "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$"
             val highwayFilter =
-                if (spanDeg > 5.0) {
-                    "[\"highway\"~\"^(motorway|trunk|primary|secondary)(_link)?$\"]"
+                if (spanDeg > 1.0) {
+                    "[\"highway\"~\"^(motorway|trunk|primary|secondary)(_link)?$\"][\"maxspeed\"]"
                 } else {
-                    "[\"highway\"]"
+                    "[\"highway\"~\"$localRoadRegex\"]"
                 }
             val query =
                 "[out:json][timeout:$timeoutSec];" +
-                    "way$highwayFilter[\"maxspeed\"]" +
+                    "way$highwayFilter" +
                     "(${bounds.minLat},${bounds.minLon},${bounds.maxLat},${bounds.maxLon});" +
                     "out geom;"
             val body = FormBody.Builder().add("data", query).build()
@@ -243,14 +250,9 @@ internal class OfflineSpeedLimitStore(
                             Log.w(TAG, "Overpass refresh HTTP ${response.code} ($url)")
                             return@use
                         }
-                        val segments =
-                            response.body.byteStream().bufferedReader(Charsets.UTF_8).use { reader ->
-                                parseOverpassSegments(reader)
-                            }
+                        val raw = response.body.string()
+                        val segments = parseOverpassSegments(raw)
                         if (segments.isEmpty()) return@use
-                        if (segments.size >= MAX_CACHED_SEGMENTS) {
-                            Log.w(TAG, "Overpass response hit safety cap ($MAX_CACHED_SEGMENTS segments) ($url)")
-                        }
                         val safeKey = sanitizeRegionKey(regionKey)
                         writeSegmentsToDisk(safeKey, segments)
                         synchronized(lock) {
@@ -299,10 +301,7 @@ internal class OfflineSpeedLimitStore(
                         continue
                     }
                 try {
-                    val segments =
-                        file.bufferedReader(Charsets.UTF_8).use { reader ->
-                            readSegmentsFromDisk(reader)
-                        }
+                    val segments = readSegmentsFromDisk(file.readText(Charsets.UTF_8))
                     if (segments.isNotEmpty()) {
                         regionSegments[key] = segments
                     }
@@ -322,35 +321,27 @@ internal class OfflineSpeedLimitStore(
         segments: List<SpeedLimitSegment>,
     ) {
         if (!storageDir.exists()) storageDir.mkdirs()
+        val payload =
+            buildJsonArray {
+                for (s in segments) {
+                    add(
+                        buildJsonArray {
+                            add(JsonPrimitive(s.lat1))
+                            add(JsonPrimitive(s.lon1))
+                            add(JsonPrimitive(s.lat2))
+                            add(JsonPrimitive(s.lon2))
+                            add(JsonPrimitive(s.maxSpeedKmh))
+                        },
+                    )
+                }
+            }.toString()
         val fileName = "$SPEED_LIMIT_PREFIX$regionKey$SPEED_LIMIT_EXT"
         val target = File(storageDir, fileName)
         val tmp = File(storageDir, "$fileName.${System.nanoTime()}.tmp")
-        try {
-            tmp.bufferedWriter(Charsets.UTF_8).use { out ->
-                out.write("[")
-                for ((index, s) in segments.withIndex()) {
-                    if (index > 0) out.write(",")
-                    out.write("[")
-                    out.write(s.lat1.toString())
-                    out.write(",")
-                    out.write(s.lon1.toString())
-                    out.write(",")
-                    out.write(s.lat2.toString())
-                    out.write(",")
-                    out.write(s.lon2.toString())
-                    out.write(",")
-                    out.write(s.maxSpeedKmh.toString())
-                    out.write("]")
-                }
-                out.write("]")
-            }
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            }
-        } catch (err: Exception) {
+        tmp.writeText(payload, Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
             tmp.delete()
-            throw err
         }
     }
 
@@ -376,215 +367,61 @@ internal fun parseMaxSpeedKmh(raw: String?): Int? {
     return if ("mph" in trimmed) (value * MPH_TO_KMH).roundToInt() else value
 }
 
-internal fun parseOverpassSegments(overpassJson: String): List<SpeedLimitSegment> =
-    parseOverpassSegments(StringReader(overpassJson))
+internal fun defaultSpeedLimitForHighway(highway: String?): Int? =
+    when (highway?.trim()?.lowercase()) {
+        "motorway", "trunk" -> 100
+        "primary" -> 80
+        "secondary" -> 70
+        "tertiary", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link" -> 60
+        "unclassified", "residential" -> 50
+        "living_street" -> 30
+        else -> null
+    }
 
-internal fun parseOverpassSegments(
-    reader: Reader,
-    maxSegments: Int = MAX_CACHED_SEGMENTS,
-): List<SpeedLimitSegment> {
-    if (maxSegments <= 0) return emptyList()
-    val result = ArrayList<SpeedLimitSegment>()
-    val latBuf = DoubleList()
-    val lonBuf = DoubleList()
-    JsonReader(reader).use { jr ->
-        if (jr.peek() != JsonToken.BEGIN_OBJECT) return emptyList()
-        jr.beginObject()
-        while (jr.hasNext() && result.size < maxSegments) {
-            if (jr.nextName() == "elements" && jr.peek() == JsonToken.BEGIN_ARRAY) {
-                jr.beginArray()
-                while (jr.hasNext() && result.size < maxSegments) {
-                    if (jr.peek() != JsonToken.BEGIN_OBJECT) {
-                        jr.skipValue()
-                        continue
-                    }
-                    readOverpassElement(jr, latBuf, lonBuf, result, maxSegments)
-                }
-                if (result.size >= maxSegments) {
-                    // Stop reading once capped instead of draining multi-megabyte responses.
-                    return result
-                }
-                jr.endArray()
-            } else {
-                jr.skipValue()
+internal fun parseOverpassSegments(overpassJson: String): List<SpeedLimitSegment> {
+    val root = Json.parseToJsonElement(overpassJson).jsonObject
+    val elements = root["elements"] as? JsonArray ?: return emptyList()
+    val result = ArrayList<SpeedLimitSegment>(elements.size * 3)
+    for (el in elements) {
+        val obj = el as? JsonObject ?: continue
+        val tags = obj["tags"] as? JsonObject ?: continue
+        val explicitSpeed = parseMaxSpeedKmh(tags["maxspeed"]?.jsonPrimitive?.content)
+        val maxSpeedKmh =
+            explicitSpeed
+                ?: defaultSpeedLimitForHighway(tags["highway"]?.jsonPrimitive?.content)
+                ?: continue
+        val geom = obj["geometry"] as? JsonArray ?: continue
+        if (geom.size < 2) continue
+        var prevLat: Double? = null
+        var prevLon: Double? = null
+        for (pt in geom) {
+            val ptObj = pt as? JsonObject ?: continue
+            val lat = ptObj["lat"]?.jsonPrimitive?.doubleOrNull ?: continue
+            val lon = ptObj["lon"]?.jsonPrimitive?.doubleOrNull ?: continue
+            if (prevLat != null && prevLon != null) {
+                result.add(SpeedLimitSegment(prevLat, prevLon, lat, lon, maxSpeedKmh))
             }
-        }
-        if (result.size < maxSegments) {
-            jr.endObject()
+            prevLat = lat
+            prevLon = lon
         }
     }
     return result
 }
 
-private fun readOverpassElement(
-    jr: JsonReader,
-    latBuf: DoubleList,
-    lonBuf: DoubleList,
-    out: MutableList<SpeedLimitSegment>,
-    maxSegments: Int,
-) {
-    latBuf.clear()
-    lonBuf.clear()
-    var maxSpeedKmh: Int? = null
-    jr.beginObject()
-    while (jr.hasNext()) {
-        when (jr.nextName()) {
-            "tags" -> {
-                if (jr.peek() == JsonToken.BEGIN_OBJECT) {
-                    jr.beginObject()
-                    while (jr.hasNext()) {
-                        if (jr.nextName() == "maxspeed") {
-                            val raw =
-                                if (jr.peek() == JsonToken.STRING) {
-                                    jr.nextString()
-                                } else {
-                                    jr.skipValue()
-                                    null
-                                }
-                            maxSpeedKmh = parseMaxSpeedKmh(raw)
-                        } else {
-                            jr.skipValue()
-                        }
-                    }
-                    jr.endObject()
-                } else {
-                    jr.skipValue()
-                }
-            }
-
-            "geometry" -> {
-                if (jr.peek() == JsonToken.BEGIN_ARRAY) {
-                    jr.beginArray()
-                    while (jr.hasNext()) {
-                        if (jr.peek() != JsonToken.BEGIN_OBJECT) {
-                            jr.skipValue()
-                            continue
-                        }
-                        var lat = Double.NaN
-                        var lon = Double.NaN
-                        jr.beginObject()
-                        while (jr.hasNext()) {
-                            when (jr.nextName()) {
-                                "lat" -> lat = readDoubleOrNaN(jr)
-                                "lon" -> lon = readDoubleOrNaN(jr)
-                                else -> jr.skipValue()
-                            }
-                        }
-                        jr.endObject()
-                        if (lat.isFinite() && lon.isFinite()) {
-                            latBuf.add(lat)
-                            lonBuf.add(lon)
-                        }
-                    }
-                    jr.endArray()
-                } else {
-                    jr.skipValue()
-                }
-            }
-
-            else -> {
-                jr.skipValue()
-            }
-        }
-    }
-    jr.endObject()
-
-    val speed = maxSpeedKmh ?: return
-    val count = latBuf.size
-    if (count < 2) return
-    for (i in 1 until count) {
-        if (out.size >= maxSegments) return
-        out.add(
-            SpeedLimitSegment(
-                lat1 = latBuf[i - 1],
-                lon1 = lonBuf[i - 1],
-                lat2 = latBuf[i],
-                lon2 = lonBuf[i],
-                maxSpeedKmh = speed,
-            ),
-        )
-    }
-}
-
-private fun readDoubleOrNaN(jr: JsonReader): Double =
-    if (jr.peek() == JsonToken.NUMBER || jr.peek() == JsonToken.STRING) {
-        try {
-            jr.nextDouble()
-        } catch (_: Exception) {
-            Double.NaN
-        }
-    } else {
-        jr.skipValue()
-        Double.NaN
-    }
-
-private fun readIntOrNull(jr: JsonReader): Int? =
-    if (jr.peek() == JsonToken.NUMBER || jr.peek() == JsonToken.STRING) {
-        try {
-            jr.nextInt()
-        } catch (_: Exception) {
-            null
-        }
-    } else {
-        jr.skipValue()
-        null
-    }
-
-internal fun readSegmentsFromDisk(
-    reader: Reader,
-    maxSegments: Int = MAX_CACHED_SEGMENTS,
-): List<SpeedLimitSegment> {
-    if (maxSegments <= 0) return emptyList()
-    val result = ArrayList<SpeedLimitSegment>()
-    JsonReader(reader).use { jr ->
-        if (jr.peek() != JsonToken.BEGIN_ARRAY) return emptyList()
-        jr.beginArray()
-        while (jr.hasNext() && result.size < maxSegments) {
-            if (jr.peek() != JsonToken.BEGIN_ARRAY) {
-                jr.skipValue()
-                continue
-            }
-            jr.beginArray()
-            val lat1 = if (jr.hasNext()) readDoubleOrNaN(jr) else Double.NaN
-            val lon1 = if (jr.hasNext()) readDoubleOrNaN(jr) else Double.NaN
-            val lat2 = if (jr.hasNext()) readDoubleOrNaN(jr) else Double.NaN
-            val lon2 = if (jr.hasNext()) readDoubleOrNaN(jr) else Double.NaN
-            val speed = if (jr.hasNext()) readIntOrNull(jr) else null
-            while (jr.hasNext()) {
-                jr.skipValue()
-            }
-            jr.endArray()
-            if (lat1.isFinite() && lon1.isFinite() && lat2.isFinite() && lon2.isFinite() && speed != null) {
-                result.add(SpeedLimitSegment(lat1, lon1, lat2, lon2, speed))
-            }
-        }
-        if (result.size >= maxSegments) {
-            return result
-        }
-        jr.endArray()
+internal fun readSegmentsFromDisk(compactJson: String): List<SpeedLimitSegment> {
+    val arr = Json.parseToJsonElement(compactJson).jsonArray
+    val result = ArrayList<SpeedLimitSegment>(arr.size)
+    for (item in arr) {
+        val row = item as? JsonArray ?: continue
+        if (row.size < 5) continue
+        val lat1 = row[0].jsonPrimitive.doubleOrNull ?: continue
+        val lon1 = row[1].jsonPrimitive.doubleOrNull ?: continue
+        val lat2 = row[2].jsonPrimitive.doubleOrNull ?: continue
+        val lon2 = row[3].jsonPrimitive.doubleOrNull ?: continue
+        val speed = row[4].jsonPrimitive.intOrNull ?: continue
+        result.add(SpeedLimitSegment(lat1, lon1, lat2, lon2, speed))
     }
     return result
-}
-
-private class DoubleList(
-    initialCapacity: Int = 32,
-) {
-    private var data = DoubleArray(initialCapacity)
-    var size: Int = 0
-        private set
-
-    fun clear() {
-        size = 0
-    }
-
-    fun add(value: Double) {
-        if (size == data.size) {
-            data = data.copyOf(data.size * 2)
-        }
-        data[size++] = value
-    }
-
-    operator fun get(index: Int): Double = data[index]
 }
 
 /**
