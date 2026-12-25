@@ -40,6 +40,7 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 private const val TAG = "OfflineMapTileCache"
 private const val CACHE_FILE_EXT = ".tile"
@@ -79,6 +80,7 @@ internal data class OfflineMapPrefetchProgress(
     val downloaded: Int,
     val skipped: Int,
     val failed: Int,
+    val bytesProcessed: Long = 0L,
 )
 
 /** Metadata persisted alongside the cached tiles for auto-updates and status display. */
@@ -123,10 +125,6 @@ internal data class RemotePlanetInfo(
 /**
  * Atomic, bounded on-device disk cache for OpenStreetMap / OpenFreeMap vector tiles,
  * TileJSON, sprites, glyphs, hosted styles, and low-zoom basemap tiles.
- *
- * Each URL maps to a single SHA-256-named file containing `[mimeLen:2][mimeUtf8][body]`,
- * written atomically via a temp file + rename so concurrent WebView reads never observe
- * half-written tiles. LRU eviction caps total size at 750 MB for storage-limited head units.
  */
 internal class OfflineMapTileCache(
     private val cacheDir: File,
@@ -137,12 +135,6 @@ internal class OfflineMapTileCache(
 
     private val writeCounter = AtomicInteger(0)
 
-    /**
-     * Serve [url] from disk if present; otherwise fetch and cache when [online] is true.
-     * When offline with a populated tile cache, uncached vector tiles, low-zoom PNGs, and
-     * glyph PBFs return a synthetic 204 No Content response so MapLibre never fails with
-     * network errors near region edges or over empty ocean tiles.
-     */
     fun interceptOrNull(
         url: String,
         allowedHosts: Set<String>,
@@ -164,7 +156,6 @@ internal class OfflineMapTileCache(
         return fetched.toWebResourceResponse()
     }
 
-    /** Return whether [url] is an HTTPS URL belonging to one of [allowedHosts]. */
     fun isCacheableUrl(
         url: String,
         allowedHosts: Set<String>,
@@ -175,7 +166,6 @@ internal class OfflineMapTileCache(
         return parsed.host.lowercase(Locale.ROOT) in allowedHosts
     }
 
-    /** Read a cached entry from disk, or null if absent / unreadable. */
     fun readOrNull(url: String): CachedMapResource? {
         val file = fileFor(normalizeUrl(url))
         if (!file.isFile) return null
@@ -195,7 +185,6 @@ internal class OfflineMapTileCache(
         }
     }
 
-    /** Atomically write [body] and [mimeType] for [url], returning whether the write succeeded. */
     fun write(
         url: String,
         body: ByteArray,
@@ -228,10 +217,8 @@ internal class OfflineMapTileCache(
         }
     }
 
-    /** Return true if [url] is already cached on disk. */
     fun contains(url: String): Boolean = fileFor(normalizeUrl(url)).isFile
 
-    /** Return true if at least one tile file exists in the cache directory. */
     fun hasCachedTiles(): Boolean {
         hasTilesCached?.let { return it }
         val found = cacheDir.listFiles()?.any { it.isFile && it.name.endsWith(CACHE_FILE_EXT) } == true
@@ -239,7 +226,6 @@ internal class OfflineMapTileCache(
         return found
     }
 
-    /** Return file count and total bytes on disk for cached tile files. */
     fun stats(): OfflineMapCacheStats {
         val files = cacheDir.listFiles()?.filter { it.isFile && it.name.endsWith(CACHE_FILE_EXT) }.orEmpty()
         hasTilesCached = files.isNotEmpty()
@@ -249,7 +235,6 @@ internal class OfflineMapTileCache(
         )
     }
 
-    /** Evict oldest `.tile` files when total disk usage exceeds [maxBytes]. */
     fun evictIfOverCap(
         maxBytes: Long = MAX_CACHE_BYTES,
         protectedUrl: String? = null,
@@ -269,7 +254,6 @@ internal class OfflineMapTileCache(
         }
     }
 
-    /** Read persisted cache metadata, or empty defaults if absent / unreadable. */
     fun readMetadata(): OfflineMapCacheMetadata {
         val file = File(cacheDir, META_FILE_NAME)
         if (!file.isFile) return OfflineMapCacheMetadata()
@@ -313,7 +297,6 @@ internal class OfflineMapTileCache(
         }
     }
 
-    /** Atomically persist cache metadata to disk. */
     fun writeMetadata(meta: OfflineMapCacheMetadata) {
         if (!cacheDir.exists()) cacheDir.mkdirs()
         val json =
@@ -355,7 +338,6 @@ internal class OfflineMapTileCache(
         }
     }
 
-    /** Delete every cached tile and metadata file, returning updated (empty) stats. */
     fun clear(): OfflineMapCacheStats {
         cacheDir.listFiles()?.forEach { file ->
             val removable =
@@ -370,10 +352,6 @@ internal class OfflineMapTileCache(
         return OfflineMapCacheStats(fileCount = 0, totalBytes = 0L)
     }
 
-    /**
-     * Fetch the remote OpenFreeMap `/planet` TileJSON into memory without overwriting the
-     * on-disk copy. Used both for atomic prefetch commits and silent auto-update checks.
-     */
     fun fetchRemotePlanetOrNull(tileHost: String): RemotePlanetInfo? {
         val host = tileHost.trimEnd('/')
         if (host.isBlank()) return null
@@ -388,14 +366,6 @@ internal class OfflineMapTileCache(
         )
     }
 
-    /**
-     * Prefetch TileJSON, hosted styles, sprites, glyphs (Latin + Arabic), low-zoom
-     * basemap PNGs (z0..6), and all OpenFreeMap vector tiles covering [bounds] across
-     * [minZoom]..[maxZoom].
-     *
-     * Atomicity: `/planet` is fetched into memory first and only written to disk after
-     * the tile set finishes downloading and persisting cleanly.
-     */
     suspend fun prefetchBounds(
         tileHost: String,
         bounds: GeoBounds,
@@ -409,7 +379,7 @@ internal class OfflineMapTileCache(
             val planet =
                 remotePlanet
                     ?: fetchRemotePlanetOrNull(host)
-                    ?: return@withContext OfflineMapPrefetchProgress(0, 0, 0, 0, 1) to null
+                    ?: return@withContext OfflineMapPrefetchProgress(0, 0, 0, 0, 1, 0L) to null
 
             val urls = buildPrefetchUrls(host, planet.tileTemplate, bounds, minZoom, maxZoom)
             val total = urls.size
@@ -417,8 +387,9 @@ internal class OfflineMapTileCache(
             val downloaded = AtomicInteger(0)
             val skipped = AtomicInteger(0)
             val failed = AtomicInteger(0)
+            val bytesProcessed = AtomicLong(0L)
 
-            onProgress(OfflineMapPrefetchProgress(0, total, 0, 0, 0))
+            onProgress(OfflineMapPrefetchProgress(0, total, 0, 0, 0, 0L))
 
             val semaphore = Semaphore(PREFETCH_CONCURRENCY)
             coroutineScope {
@@ -428,8 +399,10 @@ internal class OfflineMapTileCache(
                             semaphore.withPermit {
                                 currentCoroutineContext().ensureActive()
                                 val normalized = normalizeUrl(url)
-                                if (readOrNull(normalized) != null) {
+                                val existing = readOrNull(normalized)
+                                if (existing != null) {
                                     skipped.incrementAndGet()
+                                    bytesProcessed.addAndGet(existing.body.size.toLong())
                                 } else {
                                     val result =
                                         fetchAndCacheOrNull(
@@ -439,6 +412,7 @@ internal class OfflineMapTileCache(
                                         )
                                     if (result != null) {
                                         downloaded.incrementAndGet()
+                                        bytesProcessed.addAndGet(result.body.size.toLong())
                                     } else {
                                         failed.incrementAndGet()
                                     }
@@ -452,6 +426,7 @@ internal class OfflineMapTileCache(
                                             downloaded = downloaded.get(),
                                             skipped = skipped.get(),
                                             failed = failed.get(),
+                                            bytesProcessed = bytesProcessed.get(),
                                         ),
                                     )
                                 }
@@ -467,11 +442,11 @@ internal class OfflineMapTileCache(
                     downloaded = downloaded.get(),
                     skipped = skipped.get(),
                     failed = failed.get(),
+                    bytesProcessed = bytesProcessed.get(),
                 )
             val succeeded = finalProgress.downloaded + finalProgress.skipped
             val committedTemplate =
                 if (total > 0 && succeeded >= (total * MIN_SUCCESS_RATIO).toInt()) {
-                    // Commit TileJSON atomically only if writing it to disk succeeds.
                     val planetWritten = write(planet.url, planet.body, planet.mimeType)
                     evictIfOverCap(protectedUrl = planet.url)
                     if (planetWritten) planet.tileTemplate else null
@@ -519,7 +494,6 @@ internal class OfflineMapTileCache(
                 }
                 if (response.code !in 200..299) return@use null
                 val rawContentType = response.header("Content-Type")?.lowercase(Locale.ROOT).orEmpty()
-                // Reject captive-portal HTML pages masquerading as map resources.
                 if ("text/html" in rawContentType) return@use null
                 val body = response.body.bytes()
                 val mime =
@@ -613,7 +587,6 @@ private fun sha256Hex(input: String): String {
     return digest.joinToString("") { byte -> "%02x".format(Locale.ROOT, byte) }
 }
 
-/** Extract the first `"tiles"` URL template from an OpenFreeMap TileJSON document. */
 internal fun parseTileTemplate(tileJsonBytes: ByteArray): String? =
     try {
         val root = Json.parseToJsonElement(tileJsonBytes.decodeToString()).jsonObject
@@ -626,11 +599,6 @@ internal fun parseTileTemplate(tileJsonBytes: ByteArray): String? =
         null
     }
 
-/**
- * Build the complete ordered list of URLs to prefetch for [bounds]:
- * hosted styles, sprites, English + Arabic Noto Sans glyphs, low-zoom Natural Earth
- * basemap PNGs (z0..6), and all OpenFreeMap vector tiles across [minZoom]..[maxZoom].
- */
 internal fun buildPrefetchUrls(
     tileHost: String,
     tileTemplate: String,
@@ -641,30 +609,25 @@ internal fun buildPrefetchUrls(
     val host = tileHost.trimEnd('/')
     val urls = ArrayList<String>(2048)
 
-    // Hosted OpenFreeMap style JSONs so color-scheme switching works offline too.
     for (styleName in HOSTED_STYLE_NAMES) {
         urls.add("$host/styles/$styleName")
     }
 
-    // OpenFreeMap sprites (1x and 2x)
     urls.add("$host/sprites/ofm_f384/ofm.json")
     urls.add("$host/sprites/ofm_f384/ofm.png")
     urls.add("$host/sprites/ofm_f384/ofm@2x.json")
     urls.add("$host/sprites/ofm_f384/ofm@2x.png")
 
-    // Noto Sans glyphs covering Latin + Arabic blocks used in Bahrain & English maps
     for (font in PREFETCH_FONTS) {
         for (range in PREFETCH_GLYPH_RANGES) {
             urls.add("$host/fonts/$font/$range.pbf")
         }
     }
 
-    // Low-zoom shaded Natural Earth raster basemap used by light / standard-light styles
     for (tile in tilesInBounds(bounds, minZoom = 0, maxZoom = DEFAULT_NE2SR_MAX_ZOOM)) {
         urls.add("$host/natural_earth/ne2sr/${tile.z}/${tile.x}/${tile.y}.png")
     }
 
-    // Vector tiles for the requested bounds
     for (tile in tilesInBounds(bounds, minZoom = minZoom, maxZoom = maxZoom)) {
         urls.add(expandTileUrl(tileTemplate, tile))
     }

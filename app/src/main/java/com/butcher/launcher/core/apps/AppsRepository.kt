@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.os.Process
+import android.provider.Settings
 import android.util.Log
 import androidx.core.content.getSystemService
+import androidx.core.net.toUri
 import com.butcher.launcher.core.common.ProcessSingleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,8 +17,29 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 private const val TAG = "AppsRepository"
+
+private val VIDEO_PACKAGES =
+    listOf(
+        "com.google.android.youtube",
+        "app.revanced.android.youtube",
+        "com.vanced.android.youtube",
+        "com.netflix.mediaclient",
+    )
+
+private val VEHICLE_KEYWORDS =
+    listOf(
+        "torque",
+        "carscanner",
+        "obd",
+        "carinfo",
+        "vehicle",
+        "canbus",
+        "carsettings",
+        "hvac",
+    )
 
 internal class AppsRepository private constructor(
     private val context: Context,
@@ -28,7 +51,6 @@ internal class AppsRepository private constructor(
 
     fun appsFlow(): Flow<List<AppEntry>> =
         callbackFlow {
-            // Emit immediately so cold start and resume never block the dashboard UI.
             trySend(cachedApps)
 
             val service = launcherApps
@@ -115,13 +137,54 @@ internal class AppsRepository private constructor(
                 .getLaunchIntentForPackage(app.packageName)
                 ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 ?: return false
-        return try {
+        return tryStartActivity(intent)
+    }
+
+    fun launchDockShortcut(kind: DockShortcutKind): Boolean =
+        when (kind) {
+            DockShortcutKind.PHONE -> {
+                tryStartActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+
+            DockShortcutKind.VOICE -> {
+                tryStartActivity(Intent(Intent.ACTION_VOICE_COMMAND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) ||
+                    tryStartActivity(Intent(Intent.ACTION_ASSIST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+
+            DockShortcutKind.VIDEO -> {
+                val installed = cachedApps.associateBy { it.packageName }
+                val match = VIDEO_PACKAGES.firstNotNullOfOrNull { installed[it] }
+                if (match != null) {
+                    launch(match)
+                } else {
+                    tryStartActivity(
+                        Intent(Intent.ACTION_VIEW, "https://m.youtube.com".toUri())
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
+
+            DockShortcutKind.VEHICLE -> {
+                val match =
+                    cachedApps.firstOrNull { app ->
+                        val text = "${app.packageName} ${app.label}".lowercase(Locale.US)
+                        VEHICLE_KEYWORDS.any { it in text }
+                    }
+                if (match != null) {
+                    launch(match)
+                } else {
+                    tryStartActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+        }
+
+    private fun tryStartActivity(intent: Intent): Boolean =
+        try {
             context.startActivity(intent)
             true
         } catch (_: Exception) {
             false
         }
-    }
 
     private suspend fun loadInstalledApps(service: LauncherApps): List<AppEntry> =
         withContext(Dispatchers.IO) {

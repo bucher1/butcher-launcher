@@ -24,42 +24,49 @@ internal enum class GccRegion(
     val displayName: String,
     val bounds: GeoBounds,
     val maxZoom: Int,
+    val estimatedMb: Int,
 ) {
     BAHRAIN(
         id = "bahrain",
         displayName = "Bahrain",
         bounds = GeoBounds(minLat = 25.55, maxLat = 26.35, minLon = 50.30, maxLon = 50.85),
         maxZoom = 14,
+        estimatedMb = 25,
     ),
     SAUDI_ARABIA(
         id = "saudi_arabia",
         displayName = "Saudi Arabia",
         bounds = GeoBounds(minLat = 16.35, maxLat = 32.15, minLon = 34.50, maxLon = 55.70),
         maxZoom = 10,
+        estimatedMb = 120,
     ),
     UAE(
         id = "uae",
         displayName = "UAE",
         bounds = GeoBounds(minLat = 22.60, maxLat = 26.10, minLon = 51.50, maxLon = 56.40),
         maxZoom = 12,
+        estimatedMb = 95,
     ),
     QATAR(
         id = "qatar",
         displayName = "Qatar",
         bounds = GeoBounds(minLat = 24.45, maxLat = 26.20, minLon = 50.70, maxLon = 51.70),
         maxZoom = 13,
+        estimatedMb = 35,
     ),
     KUWAIT(
         id = "kuwait",
         displayName = "Kuwait",
         bounds = GeoBounds(minLat = 28.50, maxLat = 30.15, minLon = 46.55, maxLon = 48.50),
         maxZoom = 13,
+        estimatedMb = 40,
     ),
     OMAN(
         id = "oman",
         displayName = "Oman",
         bounds = GeoBounds(minLat = 16.60, maxLat = 26.40, minLon = 52.00, maxLon = 59.90),
         maxZoom = 11,
+        estimatedMb = 85,
     ),
 }
 

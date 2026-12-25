@@ -14,9 +14,14 @@ import com.butcher.launcher.core.map.readSegmentsFromDisk
 import com.butcher.launcher.core.map.tilesInBounds
 import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ButcherSettings
+import com.butcher.launcher.core.settings.OverspeedAlertMode
 import com.butcher.launcher.core.settings.SpeedUnitPreference
 import com.butcher.launcher.core.settings.TempUnitPreference
+import com.butcher.launcher.core.settings.WeatherProvider
 import com.butcher.launcher.core.weather.PersistedForecast
+import com.butcher.launcher.core.weather.WeatherForecastEntry
+import com.butcher.launcher.core.weather.applyMetarBias
+import com.butcher.launcher.core.weather.buildForecastSummary
 import com.butcher.launcher.core.weather.parseMetNorwayForecast7d
 import com.butcher.launcher.core.weather.resolveSnapshotFromForecast
 import org.junit.Assert.assertEquals
@@ -40,6 +45,8 @@ class ButcherCoreTests {
         val defaults = ButcherSettings()
         assertEquals(SpeedUnitPreference.KMH, defaults.speedUnit)
         assertEquals(TempUnitPreference.CELSIUS, defaults.tempUnit)
+        assertEquals(WeatherProvider.LIVE_METAR_OPEN_METEO, defaults.weatherProvider)
+        assertEquals(OverspeedAlertMode.OFF, defaults.overspeedAlertMode)
         assertFalse(defaults.resolveUseMph(Locale.US))
         assertFalse(defaults.resolveUseFahrenheit(Locale.US))
         assertFalse(defaults.resolveUseMph(Locale.UK))
@@ -198,5 +205,37 @@ class ButcherCoreTests {
         assertNotNull(offlineSnap)
         assertEquals(21.5, offlineSnap?.temperatureC ?: 0.0, 0.001)
         assertEquals("partlycloudy_day", offlineSnap?.symbolCode)
+    }
+
+    @Test
+    fun metarBiasCalibratesNowAndFadesOverSixHours() {
+        val nowMs = Instant.parse("2026-12-25T00:00:00Z").toEpochMilli()
+        val hourMs = 3_600_000L
+        val entries =
+            listOf(
+                WeatherForecastEntry(nowMs, 18.0, "clearsky_night"),
+                WeatherForecastEntry(nowMs + 3 * hourMs, 17.0, "clearsky_night"),
+                WeatherForecastEntry(nowMs + 8 * hourMs, 22.0, "clearsky_day"),
+            )
+        val calibrated = applyMetarBias(entries, metarTempC = 16.0, nowEpochMs = nowMs)
+        assertEquals(16.0, calibrated[0].temperatureC, 0.01)
+        assertEquals(16.0, calibrated[1].temperatureC, 0.01)
+        assertEquals(22.0, calibrated[2].temperatureC, 0.01)
+
+        val summary =
+            buildForecastSummary(
+                PersistedForecast(
+                    lat = 26.25,
+                    lon = 50.64,
+                    fetchedAtEpochMs = nowMs,
+                    stationId = "OBBI",
+                    entries = calibrated,
+                ),
+                nowMs,
+            )
+        assertNotNull(summary)
+        assertEquals("OBBI", summary?.stationId)
+        assertTrue((summary?.hourly?.size ?: 0) >= 3)
+        assertTrue((summary?.daily?.size ?: 0) >= 1)
     }
 }

@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.butcher.launcher.core.common.ProcessSingleton
 import kotlinx.coroutines.flow.Flow
@@ -51,6 +52,7 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_SHOW_DATE] = next.showDateWithClock
             prefs[KEY_SHOW_WEATHER] = next.showWeather
             prefs[KEY_SHOW_SPEED_LIMIT] = next.showSpeedLimit
+            prefs[KEY_OVERSPEED_MODE] = next.overspeedAlertMode.name
             prefs[KEY_SHOW_3D_BUILDINGS] = next.show3dBuildings
             prefs[KEY_NORTH_UP] = next.northUp
             prefs[KEY_MAP_ZOOM] = safeFloat(next.mapZoom, 16.5f, 12f, 18.5f)
@@ -58,6 +60,11 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_MUSIC_AUTO_HIDE] = next.musicAutoHideSeconds > 0
             prefs[KEY_MUSIC_AUTO_HIDE_SECONDS] = next.musicAutoHideSeconds.coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
             prefs[KEY_MONOCHROME_DOCK] = next.monochromeDockIcons
+            prefs[KEY_DOCK_PHONE] = next.showDockPhone
+            prefs[KEY_DOCK_VOICE] = next.showDockVoice
+            prefs[KEY_DOCK_VIDEO] = next.showDockVideo
+            prefs[KEY_DOCK_VEHICLE] = next.showDockVehicle
+            prefs[KEY_HIDDEN_PACKAGES] = next.hiddenPackages
             prefs[KEY_CACHE_RADIUS_KM] = next.cacheRadiusKm.coerceIn(10, 150)
             prefs[KEY_SCALE_STATUS] = safeFloat(next.statusBarScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
             prefs[KEY_SCALE_SPEED] = safeFloat(next.speedometerScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
@@ -109,6 +116,7 @@ internal class ButcherSettingsRepository private constructor(
             showDateWithClock = prefs[KEY_SHOW_DATE] ?: defaults.showDateWithClock,
             showWeather = prefs[KEY_SHOW_WEATHER] ?: defaults.showWeather,
             showSpeedLimit = prefs[KEY_SHOW_SPEED_LIMIT] ?: defaults.showSpeedLimit,
+            overspeedAlertMode = enumOrDefault(prefs[KEY_OVERSPEED_MODE], defaults.overspeedAlertMode),
             show3dBuildings = prefs[KEY_SHOW_3D_BUILDINGS] ?: defaults.show3dBuildings,
             northUp = prefs[KEY_NORTH_UP] ?: defaults.northUp,
             mapZoom = safeFloat(prefs[KEY_MAP_ZOOM], defaults.mapZoom, 12f, 18.5f),
@@ -116,6 +124,11 @@ internal class ButcherSettingsRepository private constructor(
             musicAutoHideWhenIdle = autoHideSec > 0,
             musicAutoHideSeconds = autoHideSec,
             monochromeDockIcons = prefs[KEY_MONOCHROME_DOCK] ?: defaults.monochromeDockIcons,
+            showDockPhone = prefs[KEY_DOCK_PHONE] ?: defaults.showDockPhone,
+            showDockVoice = prefs[KEY_DOCK_VOICE] ?: defaults.showDockVoice,
+            showDockVideo = prefs[KEY_DOCK_VIDEO] ?: defaults.showDockVideo,
+            showDockVehicle = prefs[KEY_DOCK_VEHICLE] ?: defaults.showDockVehicle,
+            hiddenPackages = prefs[KEY_HIDDEN_PACKAGES] ?: defaults.hiddenPackages,
             cacheRadiusKm = (prefs[KEY_CACHE_RADIUS_KM] ?: defaults.cacheRadiusKm).coerceIn(10, 150),
             statusBarScale =
                 safeFloat(prefs[KEY_SCALE_STATUS], defaults.statusBarScale, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE),
@@ -162,6 +175,7 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_SHOW_DATE = booleanPreferencesKey("show_date_with_clock")
         private val KEY_SHOW_WEATHER = booleanPreferencesKey("show_weather")
         private val KEY_SHOW_SPEED_LIMIT = booleanPreferencesKey("show_speed_limit")
+        private val KEY_OVERSPEED_MODE = stringPreferencesKey("overspeed_alert_mode")
         private val KEY_SHOW_3D_BUILDINGS = booleanPreferencesKey("show_3d_buildings")
         private val KEY_NORTH_UP = booleanPreferencesKey("north_up")
         private val KEY_MAP_ZOOM = floatPreferencesKey("map_zoom")
@@ -169,6 +183,11 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_MUSIC_AUTO_HIDE = booleanPreferencesKey("music_auto_hide_when_idle")
         private val KEY_MUSIC_AUTO_HIDE_SECONDS = intPreferencesKey("music_auto_hide_seconds")
         private val KEY_MONOCHROME_DOCK = booleanPreferencesKey("monochrome_dock_icons")
+        private val KEY_DOCK_PHONE = booleanPreferencesKey("show_dock_phone")
+        private val KEY_DOCK_VOICE = booleanPreferencesKey("show_dock_voice")
+        private val KEY_DOCK_VIDEO = booleanPreferencesKey("show_dock_video")
+        private val KEY_DOCK_VEHICLE = booleanPreferencesKey("show_dock_vehicle")
+        private val KEY_HIDDEN_PACKAGES = stringSetPreferencesKey("hidden_packages")
         private val KEY_CACHE_RADIUS_KM = intPreferencesKey("cache_radius_km")
         private val KEY_SCALE_STATUS = floatPreferencesKey("scale_status_bar")
         private val KEY_SCALE_SPEED = floatPreferencesKey("scale_speedometer")

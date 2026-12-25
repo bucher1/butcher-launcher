@@ -29,8 +29,18 @@ internal enum class ClockFormatPreference {
 }
 
 internal enum class WeatherProvider {
+    LIVE_METAR_OPEN_METEO,
     OPEN_METEO_ECMWF,
     MET_NORWAY,
+}
+
+internal enum class OverspeedAlertMode(
+    val bufferUnits: Int?,
+) {
+    OFF(null),
+    PLUS_0(0),
+    PLUS_5(5),
+    PLUS_10(10),
 }
 
 internal data class SavedLocation(
@@ -49,10 +59,11 @@ internal data class ButcherSettings(
     val speedUnit: SpeedUnitPreference = SpeedUnitPreference.KMH,
     val tempUnit: TempUnitPreference = TempUnitPreference.CELSIUS,
     val clockFormat: ClockFormatPreference = ClockFormatPreference.AUTO,
-    val weatherProvider: WeatherProvider = WeatherProvider.OPEN_METEO_ECMWF,
+    val weatherProvider: WeatherProvider = WeatherProvider.LIVE_METAR_OPEN_METEO,
     val showDateWithClock: Boolean = true,
     val showWeather: Boolean = true,
     val showSpeedLimit: Boolean = true,
+    val overspeedAlertMode: OverspeedAlertMode = OverspeedAlertMode.OFF,
     val show3dBuildings: Boolean = true,
     val northUp: Boolean = false,
     val mapZoom: Float = 16.5f,
@@ -60,6 +71,11 @@ internal data class ButcherSettings(
     val musicAutoHideWhenIdle: Boolean = true,
     val musicAutoHideSeconds: Int = 30,
     val monochromeDockIcons: Boolean = true,
+    val showDockPhone: Boolean = false,
+    val showDockVoice: Boolean = false,
+    val showDockVideo: Boolean = false,
+    val showDockVehicle: Boolean = false,
+    val hiddenPackages: Set<String> = emptySet(),
     val cacheRadiusKm: Int = 50,
     val statusBarScale: Float = 1.0f,
     val speedometerScale: Float = 1.0f,

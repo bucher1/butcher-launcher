@@ -49,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -61,6 +60,7 @@ import com.butcher.launcher.core.settings.ClockFormatPreference
 import com.butcher.launcher.core.settings.MAX_MUSIC_AUTO_HIDE_SECONDS
 import com.butcher.launcher.core.settings.MAX_WIDGET_SCALE
 import com.butcher.launcher.core.settings.MIN_WIDGET_SCALE
+import com.butcher.launcher.core.settings.OverspeedAlertMode
 import com.butcher.launcher.core.settings.SpeedUnitPreference
 import com.butcher.launcher.core.settings.TempUnitPreference
 import com.butcher.launcher.core.settings.ThemeMode
@@ -98,12 +98,10 @@ internal fun SettingsSheet(
     onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
     onResetAllSettings: () -> Unit,
     onResetDock: () -> Unit,
+    onToggleHiddenPackage: (String) -> Unit,
     onRequestLocationPermission: () -> Unit,
     onOpenMediaAccessSettings: () -> Unit,
     onCacheGccCountry: (GccRegion) -> Unit,
-    onRefreshGccSpeedLimits: (GccRegion) -> Unit,
-    onCacheCurrentArea: (Int) -> Unit,
-    onRefreshSpeedLimits: (Int) -> Unit,
     onUpdateAllNow: () -> Unit,
     onCancelMapCache: () -> Unit,
     onClearMapCache: () -> Unit,
@@ -228,6 +226,7 @@ internal fun SettingsSheet(
                                 state = state,
                                 onUpdateSettings = onUpdateSettings,
                                 onOpenMediaAccessSettings = onOpenMediaAccessSettings,
+                                onToggleHiddenPackage = onToggleHiddenPackage,
                                 onResetDock = onResetDock,
                             )
                         }
@@ -235,11 +234,7 @@ internal fun SettingsSheet(
                         SettingsTab.OFFLINE_MAP -> {
                             OfflineMapTab(
                                 state = state,
-                                onUpdateSettings = onUpdateSettings,
                                 onCacheGccCountry = onCacheGccCountry,
-                                onRefreshGccSpeedLimits = onRefreshGccSpeedLimits,
-                                onCacheCurrentArea = onCacheCurrentArea,
-                                onRefreshSpeedLimits = onRefreshSpeedLimits,
                                 onUpdateAllNow = onUpdateAllNow,
                                 onCancelMapCache = onCancelMapCache,
                                 onClearMapCache = onClearMapCache,
@@ -431,6 +426,7 @@ private fun ColumnScope.ClockUnitsTab(
     settings: ButcherSettings,
     onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
 ) {
+    val speedUnitLabel = if (settings.resolveUseMph()) "mph" else "km/h"
     SettingChoiceRow(
         title = "Speed Unit",
         options = SpeedUnitPreference.entries,
@@ -478,7 +474,7 @@ private fun ColumnScope.ClockUnitsTab(
     )
     SettingSwitchRow(
         title = "Show Weather",
-        subtitle = "Cached offline for 7 days, auto-updates when stale",
+        subtitle = "Cached offline for 7 days; tap weather pill for 5-day forecast",
         checked = settings.showWeather,
         onCheckedChange = { enabled -> onUpdateSettings { it.copy(showWeather = enabled) } },
     )
@@ -490,14 +486,15 @@ private fun ColumnScope.ClockUnitsTab(
                 selected = settings.weatherProvider,
                 labelOf = {
                     when (it) {
-                        WeatherProvider.OPEN_METEO_ECMWF -> "Open-Meteo (ECMWF)"
+                        WeatherProvider.LIVE_METAR_OPEN_METEO -> "Live Airport + ECMWF"
+                        WeatherProvider.OPEN_METEO_ECMWF -> "Open-Meteo"
                         WeatherProvider.MET_NORWAY -> "MET Norway"
                     }
                 },
                 onSelect = { provider -> onUpdateSettings { it.copy(weatherProvider = provider) } },
             )
             Text(
-                text = "Falls back automatically to the other source if unavailable; keeps cache if network drops.",
+                text = "Live Airport uses official NOAA METAR readings with 7-day ECMWF offline cache & auto-fallback.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -509,13 +506,34 @@ private fun ColumnScope.ClockUnitsTab(
         checked = settings.showSpeedLimit,
         onCheckedChange = { enabled -> onUpdateSettings { it.copy(showSpeedLimit = enabled) } },
     )
+    if (settings.showSpeedLimit) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SettingChoiceRow(
+                title = "Overspeed Highlight",
+                options = OverspeedAlertMode.entries,
+                selected = settings.overspeedAlertMode,
+                labelOf = { mode ->
+                    val buf = mode.bufferUnits
+                    if (buf == null) "Off" else "+$buf $speedUnitLabel"
+                },
+                onSelect = { mode -> onUpdateSettings { it.copy(overspeedAlertMode = mode) } },
+            )
+            Text(
+                text = "Off by default. When enabled, highlights the speed sign red above limit + buffer.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColumnScope.MusicDockTab(
     state: DashboardUiState,
     onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
     onOpenMediaAccessSettings: () -> Unit,
+    onToggleHiddenPackage: (String) -> Unit,
     onResetDock: () -> Unit,
 ) {
     val autoHideSec = state.settings.musicAutoHideSeconds.coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
@@ -573,10 +591,71 @@ private fun ColumnScope.MusicDockTab(
             Text(if (state.music.hasListenerPermission) "Manage" else "Grant")
         }
     }
+
+    Text(
+        text = "Optional Dock Shortcuts",
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+    )
+    Text(
+        text = "Hold and drag any middle dock icon on the home screen to reorder.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    SettingSwitchRow(
+        title = "Phone / Dialer",
+        subtitle = "Quick shortcut to Bluetooth phone dialer",
+        checked = state.settings.showDockPhone,
+        onCheckedChange = { enabled -> onUpdateSettings { it.copy(showDockPhone = enabled) } },
+    )
+    SettingSwitchRow(
+        title = "Voice Assistant",
+        subtitle = "Launch voice commands with one tap",
+        checked = state.settings.showDockVoice,
+        onCheckedChange = { enabled -> onUpdateSettings { it.copy(showDockVoice = enabled) } },
+    )
+    SettingSwitchRow(
+        title = "YouTube / Video",
+        subtitle = "Quick launch YouTube or installed video player",
+        checked = state.settings.showDockVideo,
+        onCheckedChange = { enabled -> onUpdateSettings { it.copy(showDockVideo = enabled) } },
+    )
+    SettingSwitchRow(
+        title = "Vehicle / Car Info",
+        subtitle = "Launch OBD / car info app or system settings",
+        checked = state.settings.showDockVehicle,
+        onCheckedChange = { enabled -> onUpdateSettings { it.copy(showDockVehicle = enabled) } },
+    )
+
+    val hiddenApps =
+        remember(state.installedApps, state.settings.hiddenPackages) {
+            state.installedApps.filter { it.packageName in state.settings.hiddenPackages }
+        }
+    if (hiddenApps.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Hidden Drawer Apps (tap to unhide)",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                hiddenApps.forEach { app ->
+                    FilterChip(
+                        selected = true,
+                        onClick = { onToggleHiddenPackage(app.packageName) },
+                        label = { Text("${app.label} ✕") },
+                    )
+                }
+            }
+        }
+    }
+
     OutlinedButton(onClick = onResetDock) {
         Icon(imageVector = Lucide.RotateCcw, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(8.dp))
-        Text("Reset Dock Apps to Defaults")
+        Text("Reset Dock Order & Defaults")
     }
 }
 
@@ -584,11 +663,7 @@ private fun ColumnScope.MusicDockTab(
 @Composable
 private fun ColumnScope.OfflineMapTab(
     state: DashboardUiState,
-    onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
     onCacheGccCountry: (GccRegion) -> Unit,
-    onRefreshGccSpeedLimits: (GccRegion) -> Unit,
-    onCacheCurrentArea: (Int) -> Unit,
-    onRefreshSpeedLimits: (Int) -> Unit,
     onUpdateAllNow: () -> Unit,
     onCancelMapCache: () -> Unit,
     onClearMapCache: () -> Unit,
@@ -596,16 +671,13 @@ private fun ColumnScope.OfflineMapTab(
     val cache = state.cacheState
     var selectedGcc by remember { mutableStateOf(GccRegion.BAHRAIN) }
 
-    // 1. Offline Cache Storage Bar
-    val usedMb = cache.stats.totalBytes / (1024.0 * 1024.0)
-    val maxMb = cache.maxCacheBytes / (1024.0 * 1024.0)
+    // 1. Offline Storage Bar (human-readable MB / GB, zero raw file counts)
     val storageFraction =
         if (cache.maxCacheBytes > 0L) {
             (cache.stats.totalBytes.toFloat() / cache.maxCacheBytes.toFloat()).coerceIn(0f, 1f)
         } else {
             0f
         }
-    val filesText = pluralStringResource(R.plurals.cache_file_count, cache.stats.fileCount, cache.stats.fileCount)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -617,7 +689,7 @@ private fun ColumnScope.OfflineMapTab(
                 style = MaterialTheme.typography.titleSmall,
             )
             Text(
-                text = String.format(Locale.US, "%.1f / %.0f MB (%s)", usedMb, maxMb, filesText),
+                text = "${formatStorageSize(cache.stats.totalBytes)} / ${formatStorageSize(cache.maxCacheBytes)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -638,10 +710,10 @@ private fun ColumnScope.OfflineMapTab(
         )
     }
 
-    // 2. GCC Countries (Bahrain first — separate Map & Speed Limit caching)
+    // 2. Unified GCC Countries (Map + Speed Limits together, Bahrain pinned first)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "GCC Countries (Map & Speed Limits)",
+            text = "GCC Countries (Map + Speed Limits)",
             style = MaterialTheme.typography.titleSmall,
         )
         FlowRow(
@@ -659,41 +731,13 @@ private fun ColumnScope.OfflineMapTab(
                 )
             }
         }
-        if (!cache.isCaching) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { onCacheGccCountry(selectedGcc) }) {
-                    Icon(imageVector = Lucide.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Cache ${selectedGcc.displayName} Map")
-                }
-                OutlinedButton(
-                    onClick = { onRefreshGccSpeedLimits(selectedGcc) },
-                    enabled = !cache.speedLimitRefreshing,
-                ) {
-                    Icon(imageVector = Lucide.RefreshCw, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("${selectedGcc.displayName} Speed Limits")
-                }
-            }
-        }
     }
-
-    // 3. Current Area Radius
-    val radiusOptions = listOf(25, 50, 100)
-    SettingChoiceRow(
-        title = "Current Area Cache Radius",
-        options = radiusOptions,
-        selected = state.settings.cacheRadiusKm,
-        labelOf = { "$it km" },
-        onSelect = { km -> onUpdateSettings { it.copy(cacheRadiusKm = km) } },
-    )
 
     Text(
         text =
             when {
-                cache.speedLimitRefreshing -> "Road speed limits: Updating…"
-                cache.speedLimitsLoaded -> "Road speed limits: Ready offline"
-                else -> "Road speed limits: Not cached yet"
+                cache.speedLimitsLoaded -> "Offline map & road speed limits: Ready"
+                else -> "Offline map & road speed limits: Select a country to download"
             },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -713,49 +757,60 @@ private fun ColumnScope.OfflineMapTab(
         )
     }
 
+    // 3. Progress or exactly 3 decluttered action buttons
     if (cache.isCaching) {
-        val fraction =
-            if (cache.total > 0) {
-                (cache.completed.toFloat() / cache.total.toFloat()).coerceIn(0f, 1f)
-            } else {
-                0f
+        val targetLabel = cache.cachingLabel ?: "Map"
+        if (cache.cachingSpeedLimitsPhase) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Downloading $targetLabel speed limits…",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedButton(onClick = onCancelMapCache) {
+                    Text(stringResource(R.string.cache_cancel))
+                }
             }
-        LinearProgressIndicator(
-            progress = { fraction },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val targetLabel = cache.cachingLabel ?: "Map"
-            Text(
-                text = "Downloading $targetLabel: ${cache.completed} / ${cache.total}",
-                style = MaterialTheme.typography.bodySmall,
+        } else {
+            val fraction =
+                if (cache.total > 0) {
+                    (cache.completed.toFloat() / cache.total.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+            val pct = (fraction * 100f).roundToInt()
+            LinearProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedButton(onClick = onCancelMapCache) {
-                Text(stringResource(R.string.cache_cancel))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Downloading $targetLabel: ${formatStorageSize(cache.bytesProcessed)} · $pct%",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedButton(onClick = onCancelMapCache) {
+                    Text(stringResource(R.string.cache_cancel))
+                }
             }
         }
     } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(
-                onClick = { onCacheCurrentArea(state.settings.cacheRadiusKm) },
-                enabled = state.location != null,
-            ) {
-                Icon(imageVector = Lucide.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.cache_current_area, state.settings.cacheRadiusKm))
-            }
-            OutlinedButton(onClick = { onRefreshSpeedLimits(state.settings.cacheRadiusKm) }) {
-                Icon(imageVector = Lucide.RefreshCw, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Local Speed Limits")
-            }
+        val isSelectedCached = selectedGcc.id in cache.cachedGccRegions
+        val actionVerb = if (isSelectedCached) "Update" else "Download"
+        Button(onClick = { onCacheGccCountry(selectedGcc) }) {
+            Icon(imageVector = Lucide.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("$actionVerb ${selectedGcc.displayName} (~${selectedGcc.estimatedMb} MB)")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
+            OutlinedButton(
                 onClick = onUpdateAllNow,
                 enabled = state.online && !cache.autoUpdating,
             ) {
@@ -821,7 +876,7 @@ private fun ColumnScope.SystemTab(
         Text(
             text =
                 "Apache 2.0 · Maps by OpenFreeMap / OpenStreetMap · " +
-                    "Weather by Open-Meteo (ECMWF) & MET Norway (see NOTICE for credits)",
+                    "Weather by NOAA METAR, Open-Meteo (ECMWF) & MET Norway",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -833,6 +888,7 @@ private fun ColumnScope.SystemTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> SettingChoiceRow(
     title: String,
@@ -843,7 +899,10 @@ private fun <T> SettingChoiceRow(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(text = title, style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             options.forEach { option ->
                 FilterChip(
                     selected = option == selected,
@@ -921,3 +980,14 @@ private fun formatAutoHideDelay(seconds: Int): String =
         seconds % 60 == 0 -> "${seconds / 60}m"
         else -> "${seconds / 60}m ${seconds % 60}s"
     }
+
+private fun formatStorageSize(bytes: Long): String {
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1024.0) {
+        String.format(Locale.US, "%.2f GB", mb / 1024.0)
+    } else if (mb >= 100.0) {
+        String.format(Locale.US, "%.0f MB", mb)
+    } else {
+        String.format(Locale.US, "%.1f MB", mb)
+    }
+}

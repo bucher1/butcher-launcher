@@ -15,19 +15,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.butcher.launcher.R
 import com.butcher.launcher.core.apps.AppEntry
+import com.composables.icons.lucide.EyeOff
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pin
 import com.composables.icons.lucide.Search
@@ -55,8 +60,10 @@ import com.composables.icons.lucide.X
 internal fun AppDrawerSheet(
     apps: List<AppEntry>,
     pinnedPackages: List<String>,
+    hiddenPackages: Set<String>,
     onLaunchApp: (AppEntry) -> Unit,
     onTogglePin: (String) -> Unit,
+    onToggleHide: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -66,13 +73,15 @@ internal fun AppDrawerSheet(
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         )
     var query by remember { mutableStateOf("") }
+    var actionTarget by remember { mutableStateOf<AppEntry?>(null) }
     val filtered =
-        remember(apps, query) {
+        remember(apps, hiddenPackages, query) {
+            val visible = apps.filter { it.packageName !in hiddenPackages }
             val trimmed = query.trim()
             if (trimmed.isEmpty()) {
-                apps
+                visible
             } else {
-                apps.filter { it.label.contains(trimmed, ignoreCase = true) }
+                visible.filter { it.label.contains(trimmed, ignoreCase = true) }
             }
         }
 
@@ -99,7 +108,7 @@ internal fun AppDrawerSheet(
                     style = MaterialTheme.typography.headlineSmall,
                 )
                 Text(
-                    text = "Long-press an app to pin to dock",
+                    text = "Long-press an app to pin or hide",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -144,11 +153,50 @@ internal fun AppDrawerSheet(
                             onLaunchApp(app)
                             onDismiss()
                         },
-                        onLongClick = { onTogglePin(app.packageName) },
+                        onLongClick = { actionTarget = app },
                     )
                 }
             }
         }
+    }
+
+    actionTarget?.let { target ->
+        val isPinned = target.packageName in pinnedPackages
+        AlertDialog(
+            onDismissRequest = { actionTarget = null },
+            title = { Text(target.label) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            onTogglePin(target.packageName)
+                            actionTarget = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(imageVector = Lucide.Pin, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (isPinned) "Unpin from Dock" else "Pin to Dock")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onToggleHide(target.packageName)
+                            actionTarget = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(imageVector = Lucide.EyeOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Hide from App Drawer")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { actionTarget = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }
 
