@@ -81,6 +81,7 @@ import com.butcher.launcher.core.common.mpsToDisplaySpeed
 import com.butcher.launcher.core.map.GccRegion
 import com.butcher.launcher.core.map.OfflineMapTileCache
 import com.butcher.launcher.core.settings.ButcherSettings
+import com.butcher.launcher.core.settings.MusicCardStyle
 import com.butcher.launcher.core.weather.WeatherForecastSummary
 import com.butcher.launcher.core.weather.WeatherSnapshot
 import com.butcher.launcher.ui.drawer.AppDrawerSheet
@@ -277,6 +278,7 @@ internal fun DashboardScreen(
             ) {
                 ScaledWidget(scale = state.settings.effectiveScale(state.settings.statusBarScale)) {
                     Row(
+                        modifier = Modifier.padding(start = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -305,58 +307,67 @@ internal fun DashboardScreen(
                         exit = fadeOut(),
                     ) {
                         ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
-                            FullBleedMusicCard(
-                                music = state.music,
-                                hazeState = hazeState,
-                                onPlayPause = onMusicPlayPause,
-                                onNext = onMusicNext,
-                                onPrev = onMusicPrev,
-                                onSeek = onMusicSeek,
-                                onSeekBy = onMusicSeekBy,
-                                onOpenMediaAccess = onOpenMediaAccessSettings,
-                            )
+                            when (state.settings.musicCardStyle) {
+                                MusicCardStyle.LEFT_VERTICAL_RAIL -> {
+                                    FullBleedMusicCard(
+                                        music = state.music,
+                                        hazeState = hazeState,
+                                        onPlayPause = onMusicPlayPause,
+                                        onNext = onMusicNext,
+                                        onPrev = onMusicPrev,
+                                        onSeek = onMusicSeek,
+                                        onSeekBy = onMusicSeekBy,
+                                        onOpenMediaAccess = onOpenMediaAccessSettings,
+                                    )
+                                }
+
+                                MusicCardStyle.HORIZONTAL_SPLIT -> {
+                                    HorizontalSplitMusicCard(
+                                        music = state.music,
+                                        hazeState = hazeState,
+                                        onPlayPause = onMusicPlayPause,
+                                        onNext = onMusicNext,
+                                        onPrev = onMusicPrev,
+                                        onSeek = onMusicSeek,
+                                        onOpenMediaAccess = onOpenMediaAccessSettings,
+                                    )
+                                }
+
+                                MusicCardStyle.AMBIENT_ART -> {
+                                    AmbientArtMusicCard(
+                                        music = state.music,
+                                        hazeState = hazeState,
+                                        onPlayPause = onMusicPlayPause,
+                                        onNext = onMusicNext,
+                                        onPrev = onMusicPrev,
+                                        onSeek = onMusicSeek,
+                                        onOpenMediaAccess = onOpenMediaAccessSettings,
+                                    )
+                                }
+
+                                MusicCardStyle.SLIM_TICKER -> {
+                                    SlimTickerMusicCard(
+                                        music = state.music,
+                                        hazeState = hazeState,
+                                        onPlayPause = onMusicPlayPause,
+                                        onNext = onMusicNext,
+                                        onPrev = onMusicPrev,
+                                        onSeek = onMusicSeek,
+                                        onOpenMediaAccess = onOpenMediaAccessSettings,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
-                ScaledWidget(scale = state.settings.effectiveScale(state.settings.speedometerScale)) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        horizontalAlignment = Alignment.Start,
-                    ) {
-                        AnimatedVisibility(
-                            visible = state.settings.showTripWhenIdle,
-                            enter = fadeIn(),
-                            exit = fadeOut(),
-                        ) {
-                            val tripShape =
-                                RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
-                            val tripWidth = if (state.speedLimitDisplay != null) 276.dp else 210.dp
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .width(tripWidth)
-                                        .butcherGlass(shape = tripShape, hazeState = hazeState)
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                ConsoleTripStatsSection(
-                                    tripStats = state.tripStats,
-                                    useMph = state.useMph,
-                                    onClick = { showTripStats = true },
-                                )
-                            }
-                        }
-                        SplitSpeedometerCard(
-                            speedFloat = state.displaySpeedFloat,
-                            speedInt = state.displaySpeed,
-                            useMph = state.useMph,
-                            speedLimit = state.speedLimitDisplay,
-                            overspeedBufferUnits = state.settings.overspeedBufferUnits,
-                            hazeState = hazeState,
-                            onClick = { showTripStats = true },
-                        )
-                    }
+                if (!state.settings.speedometerOnRight) {
+                    SpeedometerWithTripStack(
+                        state = state,
+                        hazeState = hazeState,
+                        alignment = Alignment.Start,
+                        onClick = { showTripStats = true },
+                    )
                 }
             }
 
@@ -592,6 +603,54 @@ internal fun BorderlessTopStatus(
 }
 
 @Composable
+private fun SpeedometerWithTripStack(
+    state: DashboardUiState,
+    hazeState: HazeState,
+    alignment: Alignment.Horizontal,
+    onClick: () -> Unit,
+) {
+    ScaledWidget(scale = state.settings.effectiveScale(state.settings.speedometerScale)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = alignment,
+        ) {
+            AnimatedVisibility(
+                visible = state.settings.showTripWhenIdle,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                val tripShape =
+                    RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
+                val tripWidth = if (state.speedLimitDisplay != null) 276.dp else 210.dp
+                Box(
+                    modifier =
+                        Modifier
+                            .width(tripWidth)
+                            .butcherGlass(shape = tripShape, hazeState = hazeState)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ConsoleTripStatsSection(
+                        tripStats = state.tripStats,
+                        useMph = state.useMph,
+                        onClick = onClick,
+                    )
+                }
+            }
+            SplitSpeedometerCard(
+                speedFloat = state.displaySpeedFloat,
+                speedInt = state.displaySpeed,
+                useMph = state.useMph,
+                speedLimit = state.speedLimitDisplay,
+                overspeedBufferUnits = state.settings.overspeedBufferUnits,
+                hazeState = hazeState,
+                onClick = onClick,
+            )
+        }
+    }
+}
+
+@Composable
 internal fun SplitSpeedometerCard(
     speedFloat: Float,
     speedInt: Int,
@@ -690,6 +749,14 @@ internal fun SplitMediaDockCard(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (state.settings.speedometerOnRight) {
+            SpeedometerWithTripStack(
+                state = state,
+                hazeState = hazeState,
+                alignment = Alignment.End,
+                onClick = onTripClick,
+            )
+        }
         Box(
             modifier =
                 Modifier

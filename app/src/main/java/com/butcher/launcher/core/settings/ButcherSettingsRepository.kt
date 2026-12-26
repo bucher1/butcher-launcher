@@ -65,6 +65,7 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_MUSIC_AUTO_HIDE] = next.musicAutoHideSeconds > 0
             prefs[KEY_MUSIC_AUTO_HIDE_SECONDS] = next.musicAutoHideSeconds.coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
             prefs[KEY_SHOW_TRIP_WHEN_IDLE] = next.showTripWhenIdle
+            prefs[KEY_SPEEDOMETER_ON_RIGHT] = next.speedometerOnRight
             prefs[KEY_MONOCHROME_DOCK] = next.monochromeDockIcons
             prefs[KEY_DOCK_PHONE] = next.showDockPhone
             prefs[KEY_DOCK_VOICE] = next.showDockVoice
@@ -160,6 +161,7 @@ internal class ButcherSettingsRepository private constructor(
             musicAutoHideWhenIdle = autoHideSec > 0,
             musicAutoHideSeconds = autoHideSec,
             showTripWhenIdle = prefs[KEY_SHOW_TRIP_WHEN_IDLE] ?: defaults.showTripWhenIdle,
+            speedometerOnRight = prefs[KEY_SPEEDOMETER_ON_RIGHT] ?: defaults.speedometerOnRight,
             monochromeDockIcons = prefs[KEY_MONOCHROME_DOCK] ?: defaults.monochromeDockIcons,
             showDockPhone = prefs[KEY_DOCK_PHONE] ?: defaults.showDockPhone,
             showDockVoice = prefs[KEY_DOCK_VOICE] ?: defaults.showDockVoice,
@@ -242,6 +244,7 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_MUSIC_AUTO_HIDE = booleanPreferencesKey("music_auto_hide_when_idle")
         private val KEY_MUSIC_AUTO_HIDE_SECONDS = intPreferencesKey("music_auto_hide_seconds")
         private val KEY_SHOW_TRIP_WHEN_IDLE = booleanPreferencesKey("show_trip_when_idle")
+        private val KEY_SPEEDOMETER_ON_RIGHT = booleanPreferencesKey("speedometer_on_right")
         private val KEY_MONOCHROME_DOCK = booleanPreferencesKey("monochrome_dock_icons")
         private val KEY_DOCK_PHONE = booleanPreferencesKey("show_dock_phone")
         private val KEY_DOCK_VOICE = booleanPreferencesKey("show_dock_voice")

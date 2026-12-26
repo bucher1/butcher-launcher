@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -371,5 +373,491 @@ private fun MediaPermissionPromptCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * Concept 1: Modern horizontal split frosted-glass card with square cover art on the left,
+ * crisp track info + scrubber on the right, and a bold circular Play/Pause button.
+ */
+@Composable
+internal fun HorizontalSplitMusicCard(
+    music: MusicState,
+    hazeState: HazeState,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrev: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onOpenMediaAccess: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val glass = LocalButcherGlassConfig.current
+    val cardShape = RoundedCornerShape(glass.cornerRadiusDp.dp)
+    if (!music.hasListenerPermission) {
+        MediaPermissionPromptCard(
+            hazeState = hazeState,
+            onOpenMediaAccess = onOpenMediaAccess,
+            modifier = modifier.width(420.dp),
+        )
+        return
+    }
+    val progress = rememberLiveTrackProgress(music = music, onSeek = onSeek)
+    val artworkBitmap = remember(music.artwork) { music.artwork?.asImageBitmap() }
+    val borderAlpha = glass.borderAlpha.coerceIn(0f, 0.45f)
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceMuted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Box(
+        modifier =
+            modifier
+                .width(420.dp)
+                .height(148.dp)
+                .butcherGlass(shape = cardShape, hazeState = hazeState)
+                .clip(cardShape),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(120.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF23262C)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (artworkBitmap != null) {
+                    Image(
+                        bitmap = artworkBitmap,
+                        contentDescription = music.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Lucide.Music,
+                        contentDescription = null,
+                        tint = onSurfaceMuted.copy(alpha = 0.6f),
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f).fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.Start,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = music.title.ifBlank { "Playing" },
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (music.artist.isNotBlank()) {
+                        Text(
+                            text = music.artist,
+                            fontSize = 13.5.sp,
+                            color = onSurfaceMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    SlimProgressTrack(
+                        progress = progress.displayProgress,
+                        activeColor = onSurface,
+                        trackColor = onSurface.copy(alpha = 0.25f),
+                        seekEnabled = progress.hasDuration,
+                        isScrubbing = progress.isScrubbing,
+                        onScrubChange = progress.onScrubChange,
+                        onScrubCommit = progress.onScrubCommit,
+                        onScrubCancel = progress.onScrubCancel,
+                        modifier = Modifier.fillMaxWidth().height(20.dp),
+                    )
+                    TrackTimeRow(
+                        elapsedText = progress.elapsedText,
+                        durationText = progress.durationText,
+                        textColor = onSurfaceMuted,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onPrev, modifier = Modifier.size(38.dp)) {
+                        Icon(
+                            imageVector = Lucide.SkipBack,
+                            contentDescription = "Previous",
+                            tint = onSurface.copy(alpha = 0.88f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(onSurface),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        IconButton(onClick = onPlayPause, modifier = Modifier.size(40.dp)) {
+                            Icon(
+                                imageVector = if (music.isPlaying) Lucide.Pause else Lucide.Play,
+                                contentDescription = if (music.isPlaying) "Pause" else "Play",
+                                tint = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    IconButton(onClick = onNext, modifier = Modifier.size(38.dp)) {
+                        Icon(
+                            imageVector = Lucide.SkipForward,
+                            contentDescription = "Next",
+                            tint = onSurface.copy(alpha = 0.88f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        }
+        if (borderAlpha > 0.005f) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = (borderAlpha * 1.05f).coerceAtMost(0.42f)),
+                            shape = cardShape,
+                        ),
+            )
+        }
+    }
+}
+
+/**
+ * Concept 2: Modern EV/CarPlay-inspired card with a floating square album cover over a
+ * soft blurred ambient artwork backdrop and clean minimalist controls.
+ */
+@Composable
+internal fun AmbientArtMusicCard(
+    music: MusicState,
+    hazeState: HazeState,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrev: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onOpenMediaAccess: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val glass = LocalButcherGlassConfig.current
+    val cardShape = RoundedCornerShape(glass.cornerRadiusDp.dp)
+    if (!music.hasListenerPermission) {
+        MediaPermissionPromptCard(
+            hazeState = hazeState,
+            onOpenMediaAccess = onOpenMediaAccess,
+            modifier = modifier.width(296.dp),
+        )
+        return
+    }
+    val progress = rememberLiveTrackProgress(music = music, onSeek = onSeek)
+    val artworkBitmap = remember(music.artwork) { music.artwork?.asImageBitmap() }
+    val borderAlpha = glass.borderAlpha.coerceIn(0f, 0.45f)
+
+    Box(
+        modifier =
+            modifier
+                .width(296.dp)
+                .height(312.dp)
+                .butcherGlass(shape = cardShape, hazeState = hazeState)
+                .clip(cardShape),
+    ) {
+        if (artworkBitmap != null) {
+            Image(
+                bitmap = artworkBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().blur(28.dp),
+                alpha = 0.36f,
+            )
+        }
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Black.copy(alpha = 0.18f), Color.Black.copy(alpha = 0.72f)),
+                        ),
+                    ),
+        )
+        Column(
+            modifier = Modifier.fillMaxSize().padding(18.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.Start,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(144.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF23262C)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (artworkBitmap != null) {
+                    Image(
+                        bitmap = artworkBitmap,
+                        contentDescription = music.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Lucide.Music,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.4f),
+                        modifier = Modifier.size(44.dp),
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = music.title.ifBlank { "Playing" },
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (music.artist.isNotBlank()) {
+                    Text(
+                        text = music.artist,
+                        fontSize = 14.sp,
+                        color = Color.White.copy(alpha = 0.76f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                SlimProgressTrack(
+                    progress = progress.displayProgress,
+                    activeColor = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.28f),
+                    seekEnabled = progress.hasDuration,
+                    isScrubbing = progress.isScrubbing,
+                    onScrubChange = progress.onScrubChange,
+                    onScrubCommit = progress.onScrubCommit,
+                    onScrubCancel = progress.onScrubCancel,
+                    modifier = Modifier.fillMaxWidth().height(26.dp),
+                )
+                TrackTimeRow(
+                    elapsedText = progress.elapsedText,
+                    durationText = progress.durationText,
+                    textColor = Color.White.copy(alpha = 0.76f),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onPrev, modifier = Modifier.size(44.dp)) {
+                    Icon(
+                        imageVector = Lucide.SkipBack,
+                        contentDescription = "Previous",
+                        tint = Color.White.copy(alpha = 0.90f),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                IconButton(onClick = onPlayPause, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = if (music.isPlaying) Lucide.Pause else Lucide.Play,
+                        contentDescription = if (music.isPlaying) "Pause" else "Play",
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+                IconButton(onClick = onNext, modifier = Modifier.size(44.dp)) {
+                    Icon(
+                        imageVector = Lucide.SkipForward,
+                        contentDescription = "Next",
+                        tint = Color.White.copy(alpha = 0.90f),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+        if (borderAlpha > 0.005f) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = (borderAlpha * 1.05f).coerceAtMost(0.42f)),
+                            shape = cardShape,
+                        ),
+            )
+        }
+    }
+}
+
+/**
+ * Concept 3: Sleek wide bottom ticker capsule with rounded-square album art,
+ * title/artist + standard horizontal seek bar, and 3 compact transport icons on the right.
+ */
+@Composable
+internal fun SlimTickerMusicCard(
+    music: MusicState,
+    hazeState: HazeState,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrev: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onOpenMediaAccess: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val glass = LocalButcherGlassConfig.current
+    val cardShape = RoundedCornerShape(glass.cornerRadiusDp.dp)
+    if (!music.hasListenerPermission) {
+        MediaPermissionPromptCard(
+            hazeState = hazeState,
+            onOpenMediaAccess = onOpenMediaAccess,
+            modifier = modifier.width(460.dp),
+        )
+        return
+    }
+    val progress = rememberLiveTrackProgress(music = music, onSeek = onSeek)
+    val artworkBitmap = remember(music.artwork) { music.artwork?.asImageBitmap() }
+    val borderAlpha = glass.borderAlpha.coerceIn(0f, 0.45f)
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceMuted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Box(
+        modifier =
+            modifier
+                .width(520.dp)
+                .height(92.dp)
+                .butcherGlass(shape = cardShape, hazeState = hazeState)
+                .clip(cardShape),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(68.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF23262C)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (artworkBitmap != null) {
+                    Image(
+                        bitmap = artworkBitmap,
+                        contentDescription = music.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Lucide.Music,
+                        contentDescription = null,
+                        tint = onSurfaceMuted.copy(alpha = 0.6f),
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+                horizontalAlignment = Alignment.Start,
+            ) {
+                Text(
+                    text = music.title.ifBlank { "Playing" },
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (music.artist.isNotBlank()) {
+                    Text(
+                        text = music.artist,
+                        fontSize = 12.sp,
+                        color = onSurfaceMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                SlimProgressTrack(
+                    progress = progress.displayProgress,
+                    activeColor = onSurface,
+                    trackColor = onSurface.copy(alpha = 0.25f),
+                    seekEnabled = progress.hasDuration,
+                    isScrubbing = progress.isScrubbing,
+                    onScrubChange = progress.onScrubChange,
+                    onScrubCommit = progress.onScrubCommit,
+                    onScrubCancel = progress.onScrubCancel,
+                    modifier = Modifier.fillMaxWidth().height(16.dp),
+                )
+                TrackTimeRow(
+                    elapsedText = progress.elapsedText,
+                    durationText = progress.durationText,
+                    textColor = onSurfaceMuted,
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onPrev, modifier = Modifier.size(38.dp)) {
+                    Icon(
+                        imageVector = Lucide.SkipBack,
+                        contentDescription = "Previous",
+                        tint = onSurface.copy(alpha = 0.90f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(onClick = onPlayPause, modifier = Modifier.size(42.dp)) {
+                    Icon(
+                        imageVector = if (music.isPlaying) Lucide.Pause else Lucide.Play,
+                        contentDescription = if (music.isPlaying) "Pause" else "Play",
+                        tint = onSurface,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                IconButton(onClick = onNext, modifier = Modifier.size(38.dp)) {
+                    Icon(
+                        imageVector = Lucide.SkipForward,
+                        contentDescription = "Next",
+                        tint = onSurface.copy(alpha = 0.90f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+        if (borderAlpha > 0.005f) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = (borderAlpha * 1.05f).coerceAtMost(0.42f)),
+                            shape = cardShape,
+                        ),
+            )
+        }
     }
 }

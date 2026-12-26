@@ -24,8 +24,10 @@ internal enum class MusicCardStyle(
     val displayName: String,
     val subtitle: String,
 ) {
-    LEFT_VERTICAL_RAIL("Left Vertical Rail", "Mid-left album card between clock & speed"),
-    RIGHT_FULL_BLEED("Right Full-Bleed Art", "Mid-right full-bleed album cover above dock"),
+    LEFT_VERTICAL_RAIL("Full-Bleed Tall", "Tall left album artwork card (default)"),
+    HORIZONTAL_SPLIT("Horizontal Split", "Modern split glass with circular play button"),
+    AMBIENT_ART("Ambient Art", "Blurred art glow with floating cover"),
+    SLIM_TICKER("Slim Ticker", "Compact bottom strip with horizontal seek"),
 }
 
 internal enum class ThemePreset(
@@ -103,6 +105,7 @@ internal data class ButcherSettings(
     val musicAutoHideWhenIdle: Boolean = true,
     val musicAutoHideSeconds: Int = 5,
     val showTripWhenIdle: Boolean = false,
+    val speedometerOnRight: Boolean = false,
     val monochromeDockIcons: Boolean = true,
     val showDockPhone: Boolean = false,
     val showDockVoice: Boolean = false,

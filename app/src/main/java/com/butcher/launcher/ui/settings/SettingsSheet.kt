@@ -65,6 +65,7 @@ import com.butcher.launcher.core.settings.MAX_MUSIC_AUTO_HIDE_SECONDS
 import com.butcher.launcher.core.settings.MAX_OVERSPEED_BUFFER_UNITS
 import com.butcher.launcher.core.settings.MAX_WIDGET_SCALE
 import com.butcher.launcher.core.settings.MIN_WIDGET_SCALE
+import com.butcher.launcher.core.settings.MusicCardStyle
 import com.butcher.launcher.core.settings.SpeedUnitPreference
 import com.butcher.launcher.core.settings.TempUnitPreference
 import com.butcher.launcher.core.settings.ThemePreset
@@ -919,6 +920,44 @@ private fun ColumnScope.MusicDockTab(
     onToggleHiddenPackage: (String) -> Unit,
     onResetDock: () -> Unit,
 ) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f))
+                .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "Music Player Style",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = state.settings.musicCardStyle.subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MusicCardStyle.entries.forEach { style ->
+                FilterChip(
+                    selected = state.settings.musicCardStyle == style,
+                    onClick = { onUpdateSettings { it.copy(musicCardStyle = style) } },
+                    label = { Text(style.displayName) },
+                )
+            }
+        }
+    }
+    SettingSwitchRow(
+        title = "Speedometer on Right",
+        subtitle = "Move the speedometer (and optional trip strip) above the bottom-right dock",
+        checked = state.settings.speedometerOnRight,
+        onCheckedChange = { enabled -> onUpdateSettings { it.copy(speedometerOnRight = enabled) } },
+    )
     val autoHideSec = state.settings.musicAutoHideSeconds.coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
     Column(
         modifier =
