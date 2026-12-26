@@ -93,7 +93,7 @@ internal data class ButcherSettings(
     val showDateWithClock: Boolean = true,
     val showWeather: Boolean = true,
     val showSpeedLimit: Boolean = true,
-    /** 0 = Off (default); 1..30 = highlight red when speed > limit + buffer. */
+    /** 0 = Off (default); 5..30 = percentage over speed limit (e.g. 20 = +20%) before red highlight. */
     val overspeedBufferUnits: Int = 0,
     val show3dBuildings: Boolean = true,
     val northUp: Boolean = false,

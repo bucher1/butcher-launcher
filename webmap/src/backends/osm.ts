@@ -23,6 +23,7 @@ import { chevronHandles } from "../chevron";
 import { createFollowEngine } from "../follow-camera";
 import { createNoTileWatchdog, createStyleLoadWatchdog, initFailureDetail } from "../load-outcome";
 import { requestStatusOf } from "../request-status";
+import { extractRoadSegments, isDrivableRoadLayerId, snapPointToRoads } from "../road-snap";
 import type { RouteAlternatives, RouteLine } from "../route";
 import {
     type AccentColors,
@@ -203,10 +204,48 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
         // applyStyle, fade on the first loaded render.
         const applyStyleWithFade = createStyleFade(liveMap, log, applyStyle);
 
+        const snapState = { prevRoadBearingDeg: null as number | null };
+        function snapToRenderedRoad(
+            lat: number,
+            lon: number,
+            headingDeg: number,
+        ): { lat: number; lon: number } | null {
+            if (!liveMap.isStyleLoaded()) return null;
+            const style = liveMap.getStyle();
+            const roadLayers = (style?.layers ?? [])
+                .filter((layer) => layer.type === "line" && isDrivableRoadLayerId(layer.id))
+                .map((layer) => layer.id);
+            if (roadLayers.length === 0) return null;
+            const pt = liveMap.project([lon, lat]);
+            const boxPx = 44;
+            const features = liveMap.queryRenderedFeatures(
+                [
+                    [pt.x - boxPx, pt.y - boxPx],
+                    [pt.x + boxPx, pt.y + boxPx],
+                ],
+                { layers: roadLayers },
+            );
+            const segments = extractRoadSegments(features);
+            const snapped = snapPointToRoads(
+                lat,
+                lon,
+                headingDeg,
+                segments,
+                snapState.prevRoadBearingDeg,
+            );
+            if (!snapped) {
+                snapState.prevRoadBearingDeg = null;
+                return null;
+            }
+            snapState.prevRoadBearingDeg = snapped.roadBearingDeg;
+            return { lat: snapped.lat, lon: snapped.lon };
+        }
+
         const engine = createFollowEngine({
             reporter,
             chevron: chevronHandles(),
             map: liveMap,
+            snapToRoad: snapToRenderedRoad,
             createGeoMarker: (el, lngLat) =>
                 new Marker({
                     element: el,
@@ -216,6 +255,25 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
                     .setLngLat(lngLat)
                     .addTo(liveMap),
         });
+
+        // Keep MapLibre's WebGL viewport and followPadding locked to the CSS
+        // container whenever Android immersive-mode insets or layout settle.
+        const containerEl = liveMap.getContainer();
+        const lastSize = { w: containerEl.clientWidth || 0, h: containerEl.clientHeight || 0 };
+        const handleContainerResize = (): void => {
+            const nextW = containerEl.clientWidth || 0;
+            const nextH = containerEl.clientHeight || 0;
+            if (nextW === 0 || nextH === 0) return;
+            if (nextW === lastSize.w && nextH === lastSize.h) return;
+            lastSize.w = nextW;
+            lastSize.h = nextH;
+            engine.onViewportResize();
+        };
+        if (typeof ResizeObserver !== "undefined") {
+            const resizeObserver = new ResizeObserver(handleContainerResize);
+            resizeObserver.observe(containerEl);
+        }
+        window.addEventListener("resize", handleContainerResize);
 
         // The long press that picks a destination (osm-long-press.ts).
         installLongPress(liveMap, report);
@@ -228,6 +286,18 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
             requestAnimationFrame(() => {
                 engine.onHostResume();
             });
+        };
+        window.refreshTiles = () => {
+            const style = liveMap.getStyle();
+            const sourceIds = Object.keys(style?.sources ?? {});
+            for (const sourceId of sourceIds) {
+                try {
+                    liveMap.refreshTiles(sourceId);
+                } catch {
+                    // Source may be GeoJSON or not yet ready.
+                }
+            }
+            liveMap.triggerRepaint();
         };
         // Android -> JS: switch the base style and (for the ACCENT scheme)
         // its recolour palette; an empty bg means a plain, non-accent style.

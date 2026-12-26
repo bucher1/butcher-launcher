@@ -84,6 +84,7 @@ declare global {
         gm_authFailure?: () => void;
         // Shared by all backends.
         onHostResume: () => void;
+        refreshTiles?: () => void;
         setFollow: (follow: boolean) => void;
         setNorthUp: (enabled: boolean) => void;
     }

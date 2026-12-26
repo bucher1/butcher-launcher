@@ -99,6 +99,13 @@ export interface FollowEngineDeps {
     // Construct AND place a geo-anchored marker on the map (rotation aligned
     // to the map plane) — the one line that needs the concrete GL library.
     createGeoMarker(el: HTMLElement, lngLat: [number, number]): GeoMarkerLike;
+    // Optional vector-tile road snapper: returns centerline [lat, lon] when the
+    // raw GPS fix sits within snap distance of a rendered road aligned with heading.
+    snapToRoad?: (
+        lat: number,
+        lon: number,
+        headingDeg: number,
+    ) => { lat: number; lon: number } | null;
 }
 
 // The bridge functions the engine implements; the backend module installs
@@ -118,6 +125,9 @@ export interface FollowEngine {
     // function-typed property like the bridge functions above: the backend
     // installs it on window unbound, so it must not read `this`.
     onHostResume: () => void;
+    // Re-measure WebGL canvas and re-apply follow padding whenever the WebView
+    // container changes size (e.g. Android immersive-mode system bar hide).
+    onViewportResize: () => void;
 }
 
 // A whole camera: where the follow takes the map, or a detached map as it is
@@ -247,10 +257,13 @@ export function createFollowEngine(deps: FollowEngineDeps): FollowEngine {
     }
 
     // The follow camera for [fix]: where the per-fix push and the re-follow
-    // both take the map.
+    // both take the map. When a vector-tile road snapper is wired, project the
+    // raw GPS coordinate onto the drawn road centerline so the chevron sits
+    // dead-center on the road instead of leaning to the outer lane.
     function followTarget(fix: FollowFix): CameraView {
+        const snapped = deps.snapToRoad?.(fix.lat, fix.lon, fix.heading) ?? null;
         return {
-            center: [fix.lon, fix.lat],
+            center: snapped ? [snapped.lon, snapped.lat] : [fix.lon, fix.lat],
             bearing: orientationFor(fix.heading).mapBearing,
             zoom: fix.zoom,
             pitch: fix.tilt,
@@ -630,7 +643,22 @@ export function createFollowEngine(deps: FollowEngineDeps): FollowEngine {
         },
         onHostResume(): void {
             map.resize();
+            const fix = fixIntake.lastFix();
+            if (state.following && fix) {
+                setChevronSpot(markerEl, markerSpot(fix));
+                state.followEase = null;
+                map.jumpTo(followTarget(fix));
+            }
             map.triggerRepaint();
+        },
+        onViewportResize(): void {
+            map.resize();
+            const fix = fixIntake.lastFix();
+            if (state.following && fix) {
+                setChevronSpot(markerEl, markerSpot(fix));
+                state.followEase = null;
+                map.jumpTo(followTarget(fix));
+            }
         },
     };
 }

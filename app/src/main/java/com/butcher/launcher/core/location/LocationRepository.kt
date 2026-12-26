@@ -48,6 +48,7 @@ private const val MAX_PLAUSIBLE_SPEED_MPS = 90f
 private const val TELEPORT_CHECK_WINDOW_NANOS = 15_000_000_000L
 private const val MIN_BEARING_SPEED_MPS = 1.5f
 private const val MIN_UPDATE_INTERVAL_MS = 500L
+private const val MIN_LIVE_FIX_GAP_NANOS = 200_000_000L
 
 private val PROVIDERS = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
 
@@ -139,6 +140,9 @@ internal class LocationRepository private constructor(
                 }
                 if (prevFix != null && fix.provider != CACHED_PROVIDER && prevFix.provider != CACHED_PROVIDER) {
                     val dtNanos = fix.elapsedRealtimeNanos - prevFix.elapsedRealtimeNanos
+                    if (dtNanos in 0L until MIN_LIVE_FIX_GAP_NANOS) {
+                        return@filter false
+                    }
                     if (dtNanos in 1L..TELEPORT_CHECK_WINDOW_NANOS) {
                         val dtSec = dtNanos / 1_000_000_000f
                         val distM = prevFix.distanceTo(fix)

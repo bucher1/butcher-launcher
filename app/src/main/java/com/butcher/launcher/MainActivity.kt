@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
                     onMusicNext = viewModel.musicRepo::skipNext,
                     onMusicPrev = viewModel.musicRepo::skipPrevious,
                     onMusicSeek = viewModel.musicRepo::seekTo,
+                    onMusicSeekBy = viewModel.musicRepo::seekBy,
                     onOpenMediaAccessSettings = {
                         try {
                             startActivity(viewModel.musicRepo.openListenerSettingsIntent())

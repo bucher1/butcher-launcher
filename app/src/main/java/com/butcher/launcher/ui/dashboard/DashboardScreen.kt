@@ -11,13 +11,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -80,7 +81,6 @@ import com.butcher.launcher.core.common.mpsToDisplaySpeed
 import com.butcher.launcher.core.map.GccRegion
 import com.butcher.launcher.core.map.OfflineMapTileCache
 import com.butcher.launcher.core.settings.ButcherSettings
-import com.butcher.launcher.core.settings.MusicCardStyle
 import com.butcher.launcher.core.weather.WeatherForecastSummary
 import com.butcher.launcher.core.weather.WeatherSnapshot
 import com.butcher.launcher.ui.drawer.AppDrawerSheet
@@ -152,6 +152,7 @@ internal fun DashboardScreen(
     onMusicNext: () -> Unit,
     onMusicPrev: () -> Unit,
     onMusicSeek: (Long) -> Unit,
+    onMusicSeekBy: (Long) -> Unit,
     onOpenMediaAccessSettings: () -> Unit,
     onRequestLocationPermission: () -> Unit,
     onCacheGccCountry: (GccRegion) -> Unit,
@@ -254,7 +255,16 @@ internal fun DashboardScreen(
                     .safeDrawingPadding()
                     .padding(horizontal = 18.dp, vertical = 14.dp),
         ) {
-            Box(modifier = Modifier.align(Alignment.TopStart)) {
+            val showLeftMusic =
+                !state.music.hasListenerPermission || (state.music.hasActiveSession && musicVisible)
+
+            // Left HUD stack in a single Column so clock/weather, music card, and speedometer
+            // can never overlap on any 21:9 screen resolution or DPI.
+            Column(
+                modifier = Modifier.align(Alignment.TopStart).fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.Start,
+            ) {
                 ScaledWidget(scale = state.settings.effectiveScale(state.settings.statusBarScale)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -273,6 +283,42 @@ internal fun DashboardScreen(
                             )
                         }
                     }
+                }
+
+                Box(
+                    modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showLeftMusic,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                    ) {
+                        ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
+                            FullBleedMusicCard(
+                                music = state.music,
+                                hazeState = hazeState,
+                                onPlayPause = onMusicPlayPause,
+                                onNext = onMusicNext,
+                                onPrev = onMusicPrev,
+                                onSeek = onMusicSeek,
+                                onSeekBy = onMusicSeekBy,
+                                onOpenMediaAccess = onOpenMediaAccessSettings,
+                            )
+                        }
+                    }
+                }
+
+                ScaledWidget(scale = state.settings.effectiveScale(state.settings.speedometerScale)) {
+                    SplitSpeedometerCard(
+                        speedFloat = state.displaySpeedFloat,
+                        speedInt = state.displaySpeed,
+                        useMph = state.useMph,
+                        speedLimit = state.speedLimitDisplay,
+                        overspeedBufferUnits = state.settings.overspeedBufferUnits,
+                        hazeState = hazeState,
+                        onClick = { showTripStats = true },
+                    )
                 }
             }
 
@@ -295,42 +341,6 @@ internal fun DashboardScreen(
                 }
             }
 
-            val showLeftMusic =
-                state.settings.musicCardStyle == MusicCardStyle.LEFT_VERTICAL_RAIL &&
-                    (!state.music.hasListenerPermission || (state.music.hasActiveSession && musicVisible))
-            AnimatedVisibility(
-                visible = showLeftMusic,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.align(Alignment.CenterStart).padding(top = 18.dp, bottom = 24.dp),
-            ) {
-                ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
-                    LeftVerticalMusicCard(
-                        music = state.music,
-                        hazeState = hazeState,
-                        onPlayPause = onMusicPlayPause,
-                        onNext = onMusicNext,
-                        onPrev = onMusicPrev,
-                        onSeek = onMusicSeek,
-                        onOpenMediaAccess = onOpenMediaAccessSettings,
-                    )
-                }
-            }
-
-            Box(modifier = Modifier.align(Alignment.BottomStart)) {
-                ScaledWidget(scale = state.settings.effectiveScale(state.settings.speedometerScale)) {
-                    SplitSpeedometerCard(
-                        speedFloat = state.displaySpeedFloat,
-                        speedInt = state.displaySpeed,
-                        useMph = state.useMph,
-                        speedLimit = state.speedLimitDisplay,
-                        overspeedBufferUnits = state.settings.overspeedBufferUnits,
-                        hazeState = hazeState,
-                        onClick = { showTripStats = true },
-                    )
-                }
-            }
-
             Box(modifier = Modifier.align(Alignment.BottomEnd)) {
                 SplitMediaDockCard(
                     state = state,
@@ -342,11 +352,6 @@ internal fun DashboardScreen(
                     onReorderDock = onReorderDock,
                     onOpenDrawer = { showDrawer = true },
                     onOpenSettings = { showSettings = true },
-                    onMusicPlayPause = onMusicPlayPause,
-                    onMusicNext = onMusicNext,
-                    onMusicPrev = onMusicPrev,
-                    onMusicSeek = onMusicSeek,
-                    onOpenMediaAccess = onOpenMediaAccessSettings,
                 )
             }
         }
@@ -560,12 +565,18 @@ internal fun SplitSpeedometerCard(
 ) {
     val animatedSpeed by animateFloatAsState(
         targetValue = speedFloat,
-        animationSpec = tween(durationMillis = 620, easing = LinearEasing),
+        animationSpec =
+            tween(
+                durationMillis = if (speedFloat <= 0.1f) 110 else 180,
+                easing = LinearEasing,
+            ),
         label = "speedometer_digital_glide",
     )
     val shownSpeed = animatedSpeed.roundToInt().coerceAtLeast(0)
+    val overspeedThreshold =
+        speedLimit?.let { limit -> (limit * (1.0 + overspeedBufferUnits / 100.0)).roundToInt() }
     val exceeded =
-        speedLimit != null && overspeedBufferUnits > 0 && speedInt > speedLimit + overspeedBufferUnits
+        overspeedThreshold != null && overspeedBufferUnits > 0 && speedInt > overspeedThreshold
     val activeColor = if (exceeded) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurface
     val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
     val cardShape = RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
@@ -631,19 +642,11 @@ internal fun SplitMediaDockCard(
     onReorderDock: (List<String>) -> Unit,
     onOpenDrawer: () -> Unit,
     onOpenSettings: () -> Unit,
-    onMusicPlayPause: () -> Unit,
-    onMusicNext: () -> Unit,
-    onMusicPrev: () -> Unit,
-    onMusicSeek: (Long) -> Unit,
-    onOpenMediaAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val musicActive =
         !state.music.hasListenerPermission || (state.music.hasActiveSession && musicVisible)
-    val showRightMusic =
-        state.settings.musicCardStyle == MusicCardStyle.RIGHT_FULL_BLEED && musicActive
     val showTrip = !musicActive && state.settings.showTripWhenIdle
-    val showTopCard = showRightMusic || showTrip
     val cardShape = RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
 
     Column(
@@ -652,38 +655,24 @@ internal fun SplitMediaDockCard(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         AnimatedVisibility(
-            visible = showTopCard,
+            visible = showTrip,
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
-            if (showRightMusic) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .butcherGlass(shape = cardShape, hazeState = hazeState)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
                 ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
-                    RightFullBleedMusicCard(
-                        music = state.music,
-                        hazeState = hazeState,
-                        onPlayPause = onMusicPlayPause,
-                        onNext = onMusicNext,
-                        onPrev = onMusicPrev,
-                        onSeek = onMusicSeek,
-                        onOpenMediaAccess = onOpenMediaAccess,
+                    ConsoleTripStatsSection(
+                        tripStats = state.tripStats,
+                        useMph = state.useMph,
+                        onClick = onTripClick,
                     )
-                }
-            } else {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .butcherGlass(shape = cardShape, hazeState = hazeState)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
-                        ConsoleTripStatsSection(
-                            tripStats = state.tripStats,
-                            useMph = state.useMph,
-                            onClick = onTripClick,
-                        )
-                    }
                 }
             }
         }
@@ -813,47 +802,46 @@ internal fun SlimProgressTrack(
 
     val seekModifier =
         if (seekEnabled) {
-            Modifier
-                .pointerInput(Unit) {
-                    detectTapGestures { offset ->
-                        if (size.width > 0) {
-                            val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            latestOnCommit(frac)
+            Modifier.pointerInput(true) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    if (size.width <= 0) return@awaitEachGesture
+                    val startFrac = (down.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    lastDragFraction = startFrac
+                    latestOnChange(startFrac)
+                    var cancelled = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null) {
+                            cancelled = true
+                            break
                         }
-                    }
-                }.pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            if (size.width > 0) {
-                                val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                lastDragFraction = frac
-                                latestOnChange(frac)
-                            }
-                        },
-                        onHorizontalDrag = { change, _ ->
+                        if (!change.pressed) {
                             change.consume()
-                            if (size.width > 0) {
-                                val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                lastDragFraction = frac
-                                latestOnChange(frac)
-                            }
-                        },
-                        onDragEnd = {
-                            latestOnCommit(lastDragFraction)
-                        },
-                        onDragCancel = {
-                            latestOnCancel()
-                        },
-                    )
+                            break
+                        }
+                        change.consume()
+                        val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        lastDragFraction = frac
+                        latestOnChange(frac)
+                    }
+                    if (cancelled) {
+                        latestOnCancel()
+                    } else {
+                        latestOnCommit(lastDragFraction)
+                    }
                 }
+            }
         } else {
             Modifier
         }
 
     Canvas(modifier = modifier.then(seekModifier)) {
         val centerY = size.height / 2f
-        val strokePx = 2.5.dp.toPx()
-        val thumbRadius = (if (isScrubbing) 5.5.dp else 3.5.dp).toPx()
+        val strokePx = 3.dp.toPx()
+        val thumbRadius = (if (isScrubbing) 6.dp else 4.2.dp).toPx()
         val clamped = progress.coerceIn(0f, 1f)
         val maxEndX = (size.width - thumbRadius).coerceAtLeast(thumbRadius)
         val fillEndX = (size.width * clamped).coerceIn(thumbRadius, maxEndX)

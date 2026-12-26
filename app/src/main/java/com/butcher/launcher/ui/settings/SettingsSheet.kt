@@ -134,6 +134,8 @@ internal fun SettingsSheet(
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         )
     var activeTab by remember { mutableStateOf(SettingsTab.THEMES) }
+    val tabContentScroll = rememberScrollState()
+    LaunchedEffect(activeTab) { tabContentScroll.scrollTo(0) }
     var showResetDialog by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -226,7 +228,7 @@ internal fun SettingsSheet(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(tabContentScroll),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     when (activeTab) {
@@ -609,12 +611,12 @@ private fun ColumnScope.DisplayMapTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColumnScope.ClockUnitsTab(
     settings: ButcherSettings,
     onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
 ) {
-    val speedUnitLabel = if (settings.resolveUseMph()) "mph" else "km/h"
     SettingChoiceRow(
         title = "Speed Unit",
         options = SpeedUnitPreference.entries,
@@ -695,64 +697,28 @@ private fun ColumnScope.ClockUnitsTab(
         onCheckedChange = { enabled -> onUpdateSettings { it.copy(showSpeedLimit = enabled) } },
     )
     if (settings.showSpeedLimit) {
-        val buffer = settings.overspeedBufferUnits.coerceIn(0, MAX_OVERSPEED_BUFFER_UNITS)
-        Row(
+        val currentPct = settings.overspeedBufferUnits
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(text = "Overspeed Highlight", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    text = "Off at 0. Increase by 1 $speedUnitLabel to match local radar tolerance.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Text(text = "Overspeed Highlight", style = MaterialTheme.typography.titleSmall)
+            Text(
+                text =
+                    "Turn speed red above limit + tolerance " +
+                        "(e.g. +20% on a 100 road triggers above 120).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FilledTonalIconButton(
-                    onClick = {
-                        onUpdateSettings {
-                            it.copy(overspeedBufferUnits = (buffer - 1).coerceAtLeast(0))
-                        }
-                    },
-                    enabled = buffer > 0,
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(
-                        imageVector = Lucide.Minus,
-                        contentDescription = "Decrease buffer",
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Text(
-                    text = if (buffer == 0) "Off" else "+$buffer $speedUnitLabel",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    modifier =
-                        Modifier
-                            .widthIn(min = 84.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f))
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                )
-                FilledTonalIconButton(
-                    onClick = {
-                        onUpdateSettings {
-                            it.copy(overspeedBufferUnits = (buffer + 1).coerceAtMost(MAX_OVERSPEED_BUFFER_UNITS))
-                        }
-                    },
-                    enabled = buffer < MAX_OVERSPEED_BUFFER_UNITS,
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(
-                        imageVector = Lucide.Plus,
-                        contentDescription = "Increase buffer",
-                        modifier = Modifier.size(16.dp),
+                listOf(0, 5, 10, 15, 20, 25, 30).forEach { pct ->
+                    FilterChip(
+                        selected = currentPct == pct,
+                        onClick = { onUpdateSettings { it.copy(overspeedBufferUnits = pct) } },
+                        label = { Text(if (pct == 0) "Off" else "+$pct%") },
                     )
                 }
             }
@@ -769,10 +735,6 @@ private fun ColumnScope.MusicDockTab(
     onToggleHiddenPackage: (String) -> Unit,
     onResetDock: () -> Unit,
 ) {
-    MusicStyleSelectorSection(
-        settings = state.settings,
-        onUpdateSettings = onUpdateSettings,
-    )
     val autoHideSec = state.settings.musicAutoHideSeconds.coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
     Column(
         modifier =
@@ -1194,20 +1156,40 @@ private fun ColumnScope.OfflineMapTab(
         }
     } else {
         val isSelectedCached = selectedGcc.id in cache.cachedGccRegions
+        val fiveDaysMs = 5L * 24L * 60L * 60L * 1000L
+        val isFresh =
+            cache.lastUpdatedEpochMs > 0L &&
+                (System.currentTimeMillis() - cache.lastUpdatedEpochMs) < fiveDaysMs
+        val isSelectedUpToDate = isSelectedCached && isFresh
         val actionVerb = if (isSelectedCached) "Update" else "Download"
-        Button(onClick = { onCacheGccCountry(selectedGcc) }) {
-            Icon(imageVector = Lucide.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+        Button(
+            onClick = { onCacheGccCountry(selectedGcc) },
+            enabled = !isSelectedUpToDate,
+        ) {
+            Icon(
+                imageVector = if (isSelectedUpToDate) Lucide.Check else Lucide.Download,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("$actionVerb ${selectedGcc.displayName} (~${selectedGcc.estimatedMb} MB)")
+            Text(
+                if (isSelectedUpToDate) {
+                    "${selectedGcc.displayName} Up to Date"
+                } else {
+                    "$actionVerb ${selectedGcc.displayName} (~${selectedGcc.estimatedMb} MB)"
+                },
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(
-                onClick = onUpdateAllNow,
-                enabled = state.online && !cache.autoUpdating,
-            ) {
-                Icon(imageVector = Lucide.RefreshCw, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(if (cache.autoUpdating) "Updating…" else "Update All Now")
+            if (!isFresh) {
+                OutlinedButton(
+                    onClick = onUpdateAllNow,
+                    enabled = state.online && !cache.autoUpdating,
+                ) {
+                    Icon(imageVector = Lucide.RefreshCw, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (cache.autoUpdating) "Updating…" else "Update All Now")
+                }
             }
             if (cache.stats.fileCount > 0 || cache.speedLimitsLoaded) {
                 OutlinedButton(onClick = onClearMapCache) {

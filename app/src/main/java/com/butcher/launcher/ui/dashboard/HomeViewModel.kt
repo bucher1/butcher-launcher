@@ -41,9 +41,10 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
-private const val STALE_SPEED_TIMEOUT_MS = 5_000L
+private const val STALE_SPEED_TIMEOUT_MS = 2_500L
 private const val STALE_SPEED_CHECK_MS = 1_500L
 private const val SAVE_LOCATION_DELTA_DEG = 0.0005
 private const val MIN_TRIP_STEP_METERS = 1.5f
@@ -82,6 +83,13 @@ private data class SpeedTelemetry(
     val smoothedMps: Float = 0f,
     val rawSpeedLimitKmh: Int? = null,
     val fixElapsedMs: Long = 0L,
+)
+
+private data class SpeedLookupResult(
+    val fix: Location,
+    val smoothedMps: Float,
+    val limitKmh: Int?,
+    val hasFreshSpeed: Boolean,
 )
 
 private data class AppsDockBundle(
@@ -130,6 +138,8 @@ internal class HomeViewModel(
     @Volatile
     private var lastTripFix: Location? = null
 
+    private val weatherRefreshInFlight = AtomicBoolean(false)
+
     private val clockTickFlow =
         flow {
             while (true) {
@@ -139,17 +149,12 @@ internal class HomeViewModel(
                 val net = networkState.value
                 if (isForeground.value && net.online) {
                     speedTelemetryState.value.location?.let { fix ->
-                        weatherRepo
-                            .refreshIfDue(
-                                lat = fix.latitude,
-                                lon = fix.longitude,
-                                online = true,
-                                provider = latestSettingsState.value.weatherProvider,
-                                metered = net.metered && !latestSettingsState.value.allowMeteredDownloads,
-                            )?.let {
-                                weatherState.value = it
-                                weatherForecastState.value = weatherRepo.currentOfflineForecastSummary(now)
-                            }
+                        triggerWeatherRefresh(
+                            lat = fix.latitude,
+                            lon = fix.longitude,
+                            allowHeavy = !net.metered || latestSettingsState.value.allowMeteredDownloads,
+                            nowMs = now,
+                        )
                     }
                 }
                 delay(15_000L)
@@ -183,28 +188,27 @@ internal class HomeViewModel(
                 .collect { net ->
                     networkState.value = net
                     if (net.online) {
-                        val allowHeavy = !net.metered || latestSettingsState.value.allowMeteredDownloads
-                        if (allowHeavy) {
-                            mapCacheManager.autoUpdateIfNeeded(
-                                tileHost = BuildConfig.MAP_TILE_HOST,
-                                allowHeavyDownloads = true,
-                            )
-                        }
-                        speedTelemetryState.value.location?.let { fix ->
+                        viewModelScope.launch {
+                            // Let the first UI frame and WebView settle before firing background network jobs.
+                            delay(2_500L)
+                            if (!isForeground.value || !networkState.value.online) return@launch
+                            val allowHeavy = !net.metered || latestSettingsState.value.allowMeteredDownloads
                             if (allowHeavy) {
-                                mapCacheManager.ensureSpeedLimitsAroundOnce(fix.latitude, fix.longitude)
+                                mapCacheManager.autoUpdateIfNeeded(
+                                    tileHost = BuildConfig.MAP_TILE_HOST,
+                                    allowHeavyDownloads = true,
+                                )
                             }
-                            weatherRepo
-                                .refreshIfDue(
+                            speedTelemetryState.value.location?.let { fix ->
+                                if (allowHeavy) {
+                                    mapCacheManager.ensureSpeedLimitsAroundOnce(fix.latitude, fix.longitude)
+                                }
+                                triggerWeatherRefresh(
                                     lat = fix.latitude,
                                     lon = fix.longitude,
-                                    online = true,
-                                    provider = latestSettingsState.value.weatherProvider,
-                                    metered = !allowHeavy,
-                                )?.let {
-                                    weatherState.value = it
-                                    weatherForecastState.value = weatherRepo.currentOfflineForecastSummary()
-                                }
+                                    allowHeavy = allowHeavy,
+                                )
+                            }
                         }
                     }
                 }
@@ -224,8 +228,9 @@ internal class HomeViewModel(
                     if (fix == null) return@collect
                     val nowElapsed = SystemClock.elapsedRealtime()
                     val prevTelemetry = speedTelemetryState.value
-                    val (displayFix, smoothedMps, limitKmh) =
+                    val (displayFix, smoothedMps, limitKmh, hasFreshSpeed) =
                         withContext(Dispatchers.Default) {
+                            var freshSpeed = fix.hasSpeed()
                             val smoothed =
                                 if (fix.hasSpeed()) {
                                     speedSmoother.update(fix.speed)
@@ -240,6 +245,7 @@ internal class HomeViewModel(
                                             0L
                                         }
                                     if (prevLoc != null && dtNanos in 400_000_000L..4_000_000_000L) {
+                                        freshSpeed = true
                                         val derivedMps = prevLoc.distanceTo(fix) / (dtNanos / 1_000_000_000f)
                                         speedSmoother.update(derivedMps)
                                     } else {
@@ -253,7 +259,7 @@ internal class HomeViewModel(
                                     longitude = fix.longitude,
                                     bearingDeg = bearing,
                                 )
-                            Triple(fix, smoothed, limit)
+                            SpeedLookupResult(fix, smoothed, limit, freshSpeed)
                         }
                     updateTripStats(fix, smoothedMps)
                     speedTelemetryState.value =
@@ -261,7 +267,7 @@ internal class HomeViewModel(
                             location = displayFix,
                             smoothedMps = smoothedMps,
                             rawSpeedLimitKmh = limitKmh,
-                            fixElapsedMs = if (fix.hasSpeed()) nowElapsed else prevTelemetry.fixElapsedMs,
+                            fixElapsedMs = if (hasFreshSpeed) nowElapsed else prevTelemetry.fixElapsedMs,
                         )
                     persistLastLocationIfMoved(displayFix)
                     val net = networkState.value
@@ -270,17 +276,11 @@ internal class HomeViewModel(
                         if (allowHeavy) {
                             mapCacheManager.ensureSpeedLimitsAroundOnce(fix.latitude, fix.longitude)
                         }
-                        weatherRepo
-                            .refreshIfDue(
-                                lat = fix.latitude,
-                                lon = fix.longitude,
-                                online = true,
-                                provider = latestSettingsState.value.weatherProvider,
-                                metered = !allowHeavy,
-                            )?.let {
-                                weatherState.value = it
-                                weatherForecastState.value = weatherRepo.currentOfflineForecastSummary()
-                            }
+                        triggerWeatherRefresh(
+                            lat = fix.latitude,
+                            lon = fix.longitude,
+                            allowHeavy = allowHeavy,
+                        )
                     }
                 }
         }
@@ -307,6 +307,32 @@ internal class HomeViewModel(
                         speedTelemetryState.value = current.copy(smoothedMps = 0f, fixElapsedMs = 0L)
                     }
                 }
+        }
+    }
+
+    private fun triggerWeatherRefresh(
+        lat: Double,
+        lon: Double,
+        allowHeavy: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        if (!weatherRefreshInFlight.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                weatherRepo
+                    .refreshIfDue(
+                        lat = lat,
+                        lon = lon,
+                        online = true,
+                        provider = latestSettingsState.value.weatherProvider,
+                        metered = !allowHeavy,
+                    )?.let {
+                        weatherState.value = it
+                        weatherForecastState.value = weatherRepo.currentOfflineForecastSummary(nowMs)
+                    }
+            } finally {
+                weatherRefreshInFlight.set(false)
+            }
         }
     }
 

@@ -234,13 +234,19 @@ internal class OfflineMapCacheManager private constructor(
                     if (recentlyChecked) return@launch
 
                     val remote = cache.fetchRemotePlanetOrNull(normalizedHost) ?: return@launch
-                    if (!force && remote.tileTemplate == meta.tileTemplate && meta.tileHost == normalizedHost) {
+                    if (remote.tileTemplate == meta.tileTemplate && meta.tileHost == normalizedHost) {
                         speedLimits.preload()
                         if (meta.bahrainCached && !speedLimits.hasData()) {
                             speedLimits.refreshBounds(BahrainBounds, regionKey = REGION_BAHRAIN)
                         }
-                        cache.writeMetadata(meta.copy(lastCheckedEpochMs = now))
-                        mutableState.update { it.copy(speedLimitsLoaded = speedLimits.hasData()) }
+                        val stamped = meta.copy(lastCheckedEpochMs = now, lastUpdatedEpochMs = now)
+                        cache.writeMetadata(stamped)
+                        mutableState.update {
+                            it.copy(
+                                speedLimitsLoaded = speedLimits.hasData(),
+                                lastUpdatedEpochMs = stamped.lastUpdatedEpochMs,
+                            )
+                        }
                         return@launch
                     }
 
@@ -260,6 +266,12 @@ internal class OfflineMapCacheManager private constructor(
                                 remotePlanet = remote,
                             )
                         if (template != null) {
+                            cache.pruneSupersededTiles(
+                                oldTileTemplate = meta.tileTemplate,
+                                newTileTemplate = template,
+                                bounds = region.bounds,
+                                maxZoom = region.maxZoom,
+                            )
                             committedTemplate = template
                             val key = if (region == GccRegion.BAHRAIN) REGION_BAHRAIN else "gcc_${region.id}"
                             speedLimits.refreshBounds(region.bounds, regionKey = key)
@@ -360,8 +372,23 @@ internal class OfflineMapCacheManager private constructor(
                         }
                     var speedLimitOk = true
                     if (committedTemplate != null) {
+                        val templateChanged =
+                            existingMeta.tileTemplate.isNotBlank() &&
+                                existingMeta.tileTemplate != committedTemplate
+                        if (templateChanged) {
+                            cache.pruneSupersededTiles(
+                                oldTileTemplate = existingMeta.tileTemplate,
+                                newTileTemplate = committedTemplate,
+                                bounds = request.bounds,
+                                maxZoom = request.maxZoom,
+                            )
+                        }
                         cache.writeMetadata(updatedMeta)
-                        if (alsoRefreshSpeedLimits) {
+                        val alreadyHasRegion =
+                            request.regionId != null && request.regionId in existingMeta.cachedRegions
+                        val needsSpeedRefresh =
+                            alsoRefreshSpeedLimits && (!alreadyHasRegion || templateChanged || !speedLimits.hasData())
+                        if (needsSpeedRefresh) {
                             if (activeJob === launchedJob) {
                                 mutableState.update { it.copy(cachingSpeedLimitsPhase = true) }
                             }

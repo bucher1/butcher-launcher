@@ -7,6 +7,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.getSystemService
 import com.butcher.launcher.core.common.ProcessSingleton
@@ -133,26 +134,102 @@ internal class MusicSessionRepository private constructor(
             }
         }.flowOn(Dispatchers.Main.immediate)
 
+    private fun resolveActiveController(): MediaController? {
+        activeController?.let { return it }
+        val manager = sessionManager ?: return null
+        if (!hasNotificationListenerAccess()) return null
+        return try {
+            selectPrimary(manager.getActiveSessions(listenerComponent)).also {
+                activeController = it
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun togglePlayPause() {
-        val ctrl = activeController ?: return
-        val state = ctrl.playbackState?.state
-        if (state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING) {
-            ctrl.transportControls.pause()
-        } else {
-            ctrl.transportControls.play()
+        val ctrl = resolveActiveController() ?: return
+        try {
+            val state = ctrl.playbackState?.state
+            if (state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING) {
+                ctrl.transportControls.pause()
+            } else {
+                ctrl.transportControls.play()
+            }
+        } catch (_: Exception) {
+            // Media session closed concurrently.
         }
     }
 
     fun skipNext() {
-        activeController?.transportControls?.skipToNext()
+        val ctrl = resolveActiveController() ?: return
+        try {
+            ctrl.transportControls.skipToNext()
+        } catch (_: Exception) {
+            // Media session closed concurrently.
+        }
     }
 
     fun skipPrevious() {
-        activeController?.transportControls?.skipToPrevious()
+        val ctrl = resolveActiveController() ?: return
+        try {
+            ctrl.transportControls.skipToPrevious()
+        } catch (_: Exception) {
+            // Media session closed concurrently.
+        }
     }
 
     fun seekTo(positionMs: Long) {
-        activeController?.transportControls?.seekTo(positionMs.coerceAtLeast(0L))
+        val ctrl = resolveActiveController() ?: return
+        try {
+            val durationMs = ctrl.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+            val clamped =
+                if (durationMs > 0L) {
+                    positionMs.coerceIn(0L, durationMs)
+                } else {
+                    positionMs.coerceAtLeast(0L)
+                }
+            ctrl.transportControls.seekTo(clamped)
+        } catch (_: Exception) {
+            // Media session closed concurrently.
+        }
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val ctrl = resolveActiveController() ?: return
+        try {
+            val playback = ctrl.playbackState
+            val durationMs = ctrl.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+            if (playback != null && playback.position >= 0L) {
+                val basePos = playback.position
+                val isPlaying =
+                    playback.state == PlaybackState.STATE_PLAYING ||
+                        playback.state == PlaybackState.STATE_BUFFERING
+                val elapsed =
+                    if (isPlaying && playback.lastPositionUpdateTime > 0L) {
+                        (
+                            (SystemClock.elapsedRealtime() - playback.lastPositionUpdateTime).coerceAtLeast(0L) *
+                                playback.playbackSpeed
+                        ).toLong()
+                    } else {
+                        0L
+                    }
+                val livePos = basePos + elapsed
+                val target =
+                    if (durationMs > 0L) {
+                        (livePos + deltaMs).coerceIn(0L, durationMs)
+                    } else {
+                        (livePos + deltaMs).coerceAtLeast(0L)
+                    }
+                ctrl.transportControls.seekTo(target)
+            } else if (deltaMs >= 0L) {
+                ctrl.transportControls.fastForward()
+            } else {
+                ctrl.transportControls.rewind()
+            }
+        } catch (_: Exception) {
+            // Media session closed concurrently.
+        }
     }
 
     private fun selectPrimary(controllers: List<MediaController>): MediaController? {

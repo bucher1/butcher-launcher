@@ -49,9 +49,11 @@ private const val PREFETCH_CONCURRENCY = 6
 private const val CONNECT_TIMEOUT_SECONDS = 8L
 private const val READ_TIMEOUT_SECONDS = 15L
 private const val CALL_TIMEOUT_SECONDS = 25L
-private const val LIVE_CONNECT_TIMEOUT_SECONDS = 4L
-private const val LIVE_READ_TIMEOUT_SECONDS = 6L
-private const val LIVE_CALL_TIMEOUT_SECONDS = 8L
+private const val LIVE_CONNECT_TIMEOUT_SECONDS = 2L
+private const val LIVE_READ_TIMEOUT_SECONDS = 4L
+private const val LIVE_CALL_TIMEOUT_SECONDS = 5L
+private const val LIVE_CIRCUIT_BREAKER_FAILURES = 3
+private const val LIVE_CIRCUIT_BREAKER_COOLDOWN_MS = 12_000L
 private const val MIN_SUCCESS_RATIO = 0.90
 internal const val MAX_CACHE_BYTES = 750L * 1024L * 1024L
 private const val EVICT_CHECK_INTERVAL = 200
@@ -137,6 +139,8 @@ internal class OfflineMapTileCache(
     private var hasTilesCached: Boolean? = null
 
     private val writeCounter = AtomicInteger(0)
+    private val consecutiveLiveFailures = AtomicInteger(0)
+    private val liveCooldownUntilMs = AtomicLong(0L)
     private val liveClient: OkHttpClient =
         client
             .newBuilder()
@@ -155,12 +159,15 @@ internal class OfflineMapTileCache(
         readOrNull(normalized)?.let { cached ->
             return cached.toWebResourceResponse()
         }
+        val isTileFallback = isOfflineEmptyFallbackPath(normalized)
         if (!online) {
-            return if (hasCachedTiles() && isOfflineEmptyFallbackPath(normalized)) {
-                emptyNoContentResponse()
-            } else {
-                null
-            }
+            // Return 503 (never 204) on offline misses so MapLibre does NOT poison its RAM
+            // tile cache with a permanent blank black tile when connectivity returns.
+            return if (isTileFallback) transientUnavailableResponse(inferMimeType(normalized)) else null
+        }
+        val nowMs = System.currentTimeMillis()
+        if (isTileFallback && nowMs < liveCooldownUntilMs.get()) {
+            return transientUnavailableResponse(inferMimeType(normalized))
         }
         val fetched =
             fetchAndCacheOrNull(
@@ -168,8 +175,24 @@ internal class OfflineMapTileCache(
                 forceRefresh = false,
                 requireDiskWrite = false,
                 fastFail = true,
-            ) ?: return null
+            )
+        if (fetched == null) {
+            val fails = consecutiveLiveFailures.incrementAndGet()
+            if (fails >= LIVE_CIRCUIT_BREAKER_FAILURES) {
+                liveCooldownUntilMs.set(System.currentTimeMillis() + LIVE_CIRCUIT_BREAKER_COOLDOWN_MS)
+            }
+            // Return 503 for failed vector tiles/glyphs so Chromium does not stall 30-60s AND
+            // MapLibre treats it as retryable rather than a permanently empty black tile.
+            return if (isTileFallback) transientUnavailableResponse(inferMimeType(normalized)) else null
+        }
+        consecutiveLiveFailures.set(0)
+        liveCooldownUntilMs.set(0L)
         return fetched.toWebResourceResponse()
+    }
+
+    fun resetLiveCircuitBreaker() {
+        consecutiveLiveFailures.set(0)
+        liveCooldownUntilMs.set(0L)
     }
 
     fun isCacheableUrl(
@@ -351,6 +374,27 @@ internal class OfflineMapTileCache(
         } catch (e: IOException) {
             tmp.delete()
             Log.w(TAG, "failed to write cache metadata: ${e.message}")
+        }
+    }
+
+    /**
+     * Delete superseded vector tiles from an older OpenFreeMap planet build while
+     * keeping shared styles, sprites, fonts, and natural_earth raster tiles intact.
+     */
+    fun pruneSupersededTiles(
+        oldTileTemplate: String,
+        newTileTemplate: String,
+        bounds: GeoBounds,
+        minZoom: Int = 0,
+        maxZoom: Int = DEFAULT_CACHE_MAX_ZOOM,
+    ) {
+        if (oldTileTemplate.isBlank() || oldTileTemplate == newTileTemplate) return
+        for (tile in tilesInBounds(bounds, minZoom = minZoom, maxZoom = maxZoom)) {
+            val oldUrl = normalizeUrl(expandTileUrl(oldTileTemplate, tile))
+            val file = fileFor(oldUrl)
+            if (file.isFile) {
+                file.delete()
+            }
         }
     }
 
@@ -558,6 +602,12 @@ private fun CachedMapResource.toWebResourceResponse(): WebResourceResponse =
         )
     }
 
+private val TRANSIENT_ERROR_HEADERS =
+    mapOf(
+        "Access-Control-Allow-Origin" to "*",
+        "Cache-Control" to "no-store",
+    )
+
 private fun emptyNoContentResponse(mimeType: String = "application/x-protobuf"): WebResourceResponse =
     WebResourceResponse(
         mimeType,
@@ -565,6 +615,16 @@ private fun emptyNoContentResponse(mimeType: String = "application/x-protobuf"):
         204,
         "No Content",
         CORS_HEADERS,
+        ByteArrayInputStream(ByteArray(0)),
+    )
+
+private fun transientUnavailableResponse(mimeType: String = "application/x-protobuf"): WebResourceResponse =
+    WebResourceResponse(
+        mimeType,
+        null,
+        503,
+        "Service Unavailable",
+        TRANSIENT_ERROR_HEADERS,
         ByteArrayInputStream(ByteArray(0)),
     )
 

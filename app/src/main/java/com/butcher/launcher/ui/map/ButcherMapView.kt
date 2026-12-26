@@ -154,6 +154,18 @@ internal fun ButcherMapView(
         }
     }
 
+    var wasOnline by remember { mutableStateOf(online) }
+    LaunchedEffect(online, pageLoaded, webViewRef) {
+        val transitionedOnline = online && !wasOnline
+        wasOnline = online
+        if (transitionedOnline) {
+            tileCache.resetLiveCircuitBreaker()
+            if (pageLoaded) {
+                webViewRef?.evaluateJavascript("window.refreshTiles && window.refreshTiles()", null)
+            }
+        }
+    }
+
     LaunchedEffect(bgColorInt, webViewRef) {
         webViewRef?.setBackgroundColor(bgColorInt)
     }

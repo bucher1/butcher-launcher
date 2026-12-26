@@ -56,6 +56,8 @@ import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import kotlin.math.roundToLong
 
+private const val SEEK_STEP_MS = 10_000L
+
 private data class LiveTrackProgress(
     val hasDuration: Boolean,
     val displayProgress: Float,
@@ -116,162 +118,18 @@ private fun rememberLiveTrackProgress(
 }
 
 /**
- * Style 1: Mid-left vertical frosted glass album rail placed between the clock and speedometer.
+ * Unified left-side full-bleed album artwork music card, sized cleanly to sit
+ * between the top-left clock/weather and bottom-left speedometer with zero overlap.
  */
 @Composable
-internal fun LeftVerticalMusicCard(
+internal fun FullBleedMusicCard(
     music: MusicState,
     hazeState: HazeState,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrev: () -> Unit,
     onSeek: (Long) -> Unit,
-    onOpenMediaAccess: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val cardShape = RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
-
-    if (!music.hasListenerPermission) {
-        MediaPermissionPromptCard(
-            hazeState = hazeState,
-            onOpenMediaAccess = onOpenMediaAccess,
-            modifier = modifier.width(196.dp),
-        )
-        return
-    }
-
-    val progress = rememberLiveTrackProgress(music = music, onSeek = onSeek)
-    val artworkBitmap = remember(music.artwork) { music.artwork?.asImageBitmap() }
-    val primaryText = MaterialTheme.colorScheme.onSurface
-    val secondaryText = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.66f)
-
-    Column(
-        modifier =
-            modifier
-                .width(196.dp)
-                .butcherGlass(shape = cardShape, hazeState = hazeState)
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        if (artworkBitmap != null) {
-            Image(
-                bitmap = artworkBitmap,
-                contentDescription = music.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(120.dp).clip(RoundedCornerShape(10.dp)),
-            )
-        } else {
-            Box(
-                modifier =
-                    Modifier
-                        .size(120.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(primaryText.copy(alpha = 0.08f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Lucide.Music,
-                    contentDescription = null,
-                    tint = secondaryText,
-                    modifier = Modifier.size(36.dp),
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = music.title.ifBlank { "Playing" },
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = primaryText,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (music.artist.isNotBlank()) {
-                Text(
-                    text = music.artist,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = secondaryText,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            SlimProgressTrack(
-                progress = progress.displayProgress,
-                activeColor = primaryText,
-                trackColor = primaryText.copy(alpha = 0.24f),
-                seekEnabled = progress.hasDuration,
-                isScrubbing = progress.isScrubbing,
-                onScrubChange = progress.onScrubChange,
-                onScrubCommit = progress.onScrubCommit,
-                onScrubCancel = progress.onScrubCancel,
-                modifier = Modifier.fillMaxWidth().height(12.dp),
-            )
-            TrackTimeRow(
-                elapsedText = progress.elapsedText,
-                durationText = progress.durationText,
-                textColor = secondaryText,
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onPrev, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    imageVector = Lucide.SkipBack,
-                    contentDescription = "Previous",
-                    tint = primaryText.copy(alpha = 0.88f),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            IconButton(onClick = onPlayPause, modifier = Modifier.size(38.dp)) {
-                Icon(
-                    imageVector = if (music.isPlaying) Lucide.Pause else Lucide.Play,
-                    contentDescription = if (music.isPlaying) "Pause" else "Play",
-                    tint = primaryText,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    imageVector = Lucide.SkipForward,
-                    contentDescription = "Next",
-                    tint = primaryText.copy(alpha = 0.88f),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-    }
-}
-
-/**
- * Style 3: Mid-right full-bleed album artwork card floating cleanly above the dock.
- */
-@Composable
-internal fun RightFullBleedMusicCard(
-    music: MusicState,
-    hazeState: HazeState,
-    onPlayPause: () -> Unit,
-    onNext: () -> Unit,
-    onPrev: () -> Unit,
-    onSeek: (Long) -> Unit,
+    onSeekBy: (Long) -> Unit,
     onOpenMediaAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -282,7 +140,7 @@ internal fun RightFullBleedMusicCard(
         MediaPermissionPromptCard(
             hazeState = hazeState,
             onOpenMediaAccess = onOpenMediaAccess,
-            modifier = modifier.width(232.dp),
+            modifier = modifier.width(288.dp),
         )
         return
     }
@@ -294,8 +152,8 @@ internal fun RightFullBleedMusicCard(
     Box(
         modifier =
             modifier
-                .width(228.dp)
-                .height(236.dp)
+                .width(288.dp)
+                .height(176.dp)
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
                 .clip(cardShape),
     ) {
@@ -321,8 +179,8 @@ internal fun RightFullBleedMusicCard(
                 Icon(
                     imageVector = Lucide.Music,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.28f),
-                    modifier = Modifier.padding(top = 42.dp).size(48.dp),
+                    tint = Color.White.copy(alpha = 0.24f),
+                    modifier = Modifier.padding(top = 24.dp).size(42.dp),
                 )
             }
         }
@@ -335,9 +193,9 @@ internal fun RightFullBleedMusicCard(
                         Brush.verticalGradient(
                             colorStops =
                                 arrayOf(
-                                    0.0f to Color.Black.copy(alpha = 0.10f),
-                                    0.42f to Color.Black.copy(alpha = 0.48f),
-                                    0.72f to Color.Black.copy(alpha = 0.82f),
+                                    0.0f to Color.Black.copy(alpha = 0.14f),
+                                    0.35f to Color.Black.copy(alpha = 0.52f),
+                                    0.68f to Color.Black.copy(alpha = 0.84f),
                                     1.0f to Color.Black.copy(alpha = 0.94f),
                                 ),
                         ),
@@ -349,31 +207,31 @@ internal fun RightFullBleedMusicCard(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
                 Text(
                     text = music.title.ifBlank { "Playing" },
-                    fontSize = 15.5.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
-                    textAlign = TextAlign.Center,
+                    textAlign = TextAlign.Start,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (music.artist.isNotBlank()) {
                     Text(
                         text = music.artist,
-                        fontSize = 12.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.Normal,
-                        color = Color.White.copy(alpha = 0.76f),
-                        textAlign = TextAlign.Center,
+                        color = Color.White.copy(alpha = 0.78f),
+                        textAlign = TextAlign.Start,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -382,7 +240,7 @@ internal fun RightFullBleedMusicCard(
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
                 SlimProgressTrack(
                     progress = progress.displayProgress,
@@ -393,21 +251,21 @@ internal fun RightFullBleedMusicCard(
                     onScrubChange = progress.onScrubChange,
                     onScrubCommit = progress.onScrubCommit,
                     onScrubCancel = progress.onScrubCancel,
-                    modifier = Modifier.fillMaxWidth().height(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(28.dp),
                 )
                 TrackTimeRow(
                     elapsedText = progress.elapsedText,
                     durationText = progress.durationText,
-                    textColor = Color.White.copy(alpha = 0.78f),
+                    textColor = Color.White.copy(alpha = 0.80f),
                 )
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onPrev, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onPrev, modifier = Modifier.size(38.dp)) {
                     Icon(
                         imageVector = Lucide.SkipBack,
                         contentDescription = "Previous",
@@ -415,15 +273,23 @@ internal fun RightFullBleedMusicCard(
                         modifier = Modifier.size(19.dp),
                     )
                 }
-                IconButton(onClick = onPlayPause, modifier = Modifier.size(40.dp)) {
+                SeekStepButton(
+                    label = "-10s",
+                    onClick = { onSeekBy(-SEEK_STEP_MS) },
+                )
+                IconButton(onClick = onPlayPause, modifier = Modifier.size(42.dp)) {
                     Icon(
                         imageVector = if (music.isPlaying) Lucide.Pause else Lucide.Play,
                         contentDescription = if (music.isPlaying) "Pause" else "Play",
                         tint = Color.White,
-                        modifier = Modifier.size(23.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
-                IconButton(onClick = onNext, modifier = Modifier.size(36.dp)) {
+                SeekStepButton(
+                    label = "+10s",
+                    onClick = { onSeekBy(SEEK_STEP_MS) },
+                )
+                IconButton(onClick = onNext, modifier = Modifier.size(38.dp)) {
                     Icon(
                         imageVector = Lucide.SkipForward,
                         contentDescription = "Next",
@@ -450,25 +316,65 @@ internal fun RightFullBleedMusicCard(
 }
 
 @Composable
+private fun SeekStepButton(
+    label: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style =
+                TextStyle(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                    color = Color.White.copy(alpha = 0.86f),
+                ),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun TrackTimeRow(
     elapsedText: String,
     durationText: String,
     textColor: Color,
 ) {
-    val timeStyle =
-        TextStyle(
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Medium,
-            fontFeatureSettings = "tnum",
-            color = textColor,
-        )
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = elapsedText, style = timeStyle, maxLines = 1)
-        Text(text = durationText, style = timeStyle, maxLines = 1)
+        Text(
+            text = elapsedText,
+            style =
+                TextStyle(
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                    color = textColor,
+                ),
+            maxLines = 1,
+        )
+        Text(
+            text = durationText,
+            style =
+                TextStyle(
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                    color = textColor,
+                ),
+            maxLines = 1,
+        )
     }
 }
 
@@ -484,7 +390,7 @@ private fun MediaPermissionPromptCard(
             modifier
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
                 .clickable(onClick = onOpenMediaAccess)
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -498,7 +404,9 @@ private fun MediaPermissionPromptCard(
             text = stringResource(R.string.music_grant_access),
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
