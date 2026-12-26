@@ -86,6 +86,7 @@ import com.butcher.launcher.core.weather.WeatherSnapshot
 import com.butcher.launcher.ui.drawer.AppDrawerSheet
 import com.butcher.launcher.ui.map.ButcherMapView
 import com.butcher.launcher.ui.map.MapCameraParams
+import com.butcher.launcher.ui.map.MapColorOverrides
 import com.butcher.launcher.ui.settings.SettingsSheet
 import com.butcher.launcher.ui.theme.LocalButcherGlassConfig
 import com.butcher.launcher.ui.theme.LocalButcherThemeSpec
@@ -224,6 +225,15 @@ internal fun DashboardScreen(
             onFollowChange = { following -> isFollowing = following },
             bottomSafeFraction = mapBottomSafe,
             leftSafeFraction = mapLeftSafe,
+            colorOverrides =
+                MapColorOverrides(
+                    vehicleHex = state.settings.mapVehicleColorHex,
+                    roadMajorHex = state.settings.mapRoadMajorColorHex,
+                    roadMinorHex = state.settings.mapRoadMinorColorHex,
+                    backgroundHex = state.settings.mapBackgroundColorHex,
+                    waterHex = state.settings.mapWaterColorHex,
+                    buildingHex = state.settings.mapBuildingColorHex,
+                ),
             modifier = Modifier.fillMaxSize().hazeSource(hazeState),
         )
 
@@ -258,8 +268,8 @@ internal fun DashboardScreen(
             val showLeftMusic =
                 !state.music.hasListenerPermission || (state.music.hasActiveSession && musicVisible)
 
-            // Left HUD stack in a single Column so clock/weather, music card, and speedometer
-            // can never overlap on any 21:9 screen resolution or DPI.
+            // Left HUD stack: unified top-left time/date/weather, music card tucked lower
+            // above the speedometer, and bottom-left speedometer (+ optional compact trip strip).
             Column(
                 modifier = Modifier.align(Alignment.TopStart).fillMaxHeight(),
                 verticalArrangement = Arrangement.SpaceBetween,
@@ -286,8 +296,8 @@ internal fun DashboardScreen(
                 }
 
                 Box(
-                    modifier = Modifier.weight(1f).padding(vertical = 8.dp),
-                    contentAlignment = Alignment.CenterStart,
+                    modifier = Modifier.weight(1f).padding(top = 8.dp, bottom = 14.dp),
+                    contentAlignment = Alignment.BottomStart,
                 ) {
                     androidx.compose.animation.AnimatedVisibility(
                         visible = showLeftMusic,
@@ -310,15 +320,43 @@ internal fun DashboardScreen(
                 }
 
                 ScaledWidget(scale = state.settings.effectiveScale(state.settings.speedometerScale)) {
-                    SplitSpeedometerCard(
-                        speedFloat = state.displaySpeedFloat,
-                        speedInt = state.displaySpeed,
-                        useMph = state.useMph,
-                        speedLimit = state.speedLimitDisplay,
-                        overspeedBufferUnits = state.settings.overspeedBufferUnits,
-                        hazeState = hazeState,
-                        onClick = { showTripStats = true },
-                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.Start,
+                    ) {
+                        AnimatedVisibility(
+                            visible = state.settings.showTripWhenIdle,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                        ) {
+                            val tripShape =
+                                RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
+                            val tripWidth = if (state.speedLimitDisplay != null) 276.dp else 210.dp
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .width(tripWidth)
+                                        .butcherGlass(shape = tripShape, hazeState = hazeState)
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                ConsoleTripStatsSection(
+                                    tripStats = state.tripStats,
+                                    useMph = state.useMph,
+                                    onClick = { showTripStats = true },
+                                )
+                            }
+                        }
+                        SplitSpeedometerCard(
+                            speedFloat = state.displaySpeedFloat,
+                            speedInt = state.displaySpeed,
+                            useMph = state.useMph,
+                            speedLimit = state.speedLimitDisplay,
+                            overspeedBufferUnits = state.settings.overspeedBufferUnits,
+                            hazeState = hazeState,
+                            onClick = { showTripStats = true },
+                        )
+                    }
                 }
             }
 
@@ -471,6 +509,7 @@ internal fun BorderlessTopStatus(
     Column(
         modifier = modifier.padding(start = 4.dp, end = 12.dp, top = 2.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalAlignment = Alignment.Start,
     ) {
         Row(
             verticalAlignment = Alignment.Bottom,
@@ -644,9 +683,6 @@ internal fun SplitMediaDockCard(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val musicActive =
-        !state.music.hasListenerPermission || (state.music.hasActiveSession && musicVisible)
-    val showTrip = !musicActive && state.settings.showTripWhenIdle
     val cardShape = RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
 
     Column(
@@ -654,29 +690,6 @@ internal fun SplitMediaDockCard(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        AnimatedVisibility(
-            visible = showTrip,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .butcherGlass(shape = cardShape, hazeState = hazeState)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
-                    ConsoleTripStatsSection(
-                        tripStats = state.tripStats,
-                        useMph = state.useMph,
-                        onClick = onTripClick,
-                    )
-                }
-            }
-        }
-
         Box(
             modifier =
                 Modifier
@@ -760,24 +773,27 @@ private fun ConsoleTripMetric(
     value: String,
     label: String,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text(
             text = value,
             style =
                 TextStyle(
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
                     fontFeatureSettings = "tnum",
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
                 ),
             maxLines = 1,
         )
         Text(
             text = label,
-            fontSize = 11.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.Medium,
-            letterSpacing = 0.9.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            letterSpacing = 0.7.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
             maxLines = 1,
         )
     }

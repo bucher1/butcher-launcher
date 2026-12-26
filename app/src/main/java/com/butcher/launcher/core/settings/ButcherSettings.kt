@@ -102,7 +102,7 @@ internal data class ButcherSettings(
     val musicCardStyle: MusicCardStyle = MusicCardStyle.LEFT_VERTICAL_RAIL,
     val musicAutoHideWhenIdle: Boolean = true,
     val musicAutoHideSeconds: Int = 5,
-    val showTripWhenIdle: Boolean = true,
+    val showTripWhenIdle: Boolean = false,
     val monochromeDockIcons: Boolean = true,
     val showDockPhone: Boolean = false,
     val showDockVoice: Boolean = false,
@@ -125,6 +125,13 @@ internal data class ButcherSettings(
     val glassBlurDp: Float = 18f,
     val glassBorderAlpha: Float = 0.0f,
     val cardCornerRadiusDp: Float = 12f,
+    /** Optional #RRGGBB hex overrides for live map customization (empty string = theme preset default). */
+    val mapVehicleColorHex: String = "",
+    val mapRoadMajorColorHex: String = "",
+    val mapRoadMinorColorHex: String = "",
+    val mapBackgroundColorHex: String = "",
+    val mapWaterColorHex: String = "",
+    val mapBuildingColorHex: String = "",
 ) {
     fun effectiveScale(elementScale: Float): Float = (overallUiScale * elementScale).coerceIn(0.65f, 1.85f)
 

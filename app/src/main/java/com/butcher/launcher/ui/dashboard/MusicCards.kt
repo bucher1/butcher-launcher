@@ -56,8 +56,6 @@ import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import kotlin.math.roundToLong
 
-private const val SEEK_STEP_MS = 10_000L
-
 private data class LiveTrackProgress(
     val hasDuration: Boolean,
     val displayProgress: Float,
@@ -140,7 +138,7 @@ internal fun FullBleedMusicCard(
         MediaPermissionPromptCard(
             hazeState = hazeState,
             onOpenMediaAccess = onOpenMediaAccess,
-            modifier = modifier.width(288.dp),
+            modifier = modifier.width(364.dp),
         )
         return
     }
@@ -152,8 +150,8 @@ internal fun FullBleedMusicCard(
     Box(
         modifier =
             modifier
-                .width(288.dp)
-                .height(176.dp)
+                .width(364.dp)
+                .height(296.dp)
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
                 .clip(cardShape),
     ) {
@@ -180,7 +178,7 @@ internal fun FullBleedMusicCard(
                     imageVector = Lucide.Music,
                     contentDescription = null,
                     tint = Color.White.copy(alpha = 0.24f),
-                    modifier = Modifier.padding(top = 24.dp).size(42.dp),
+                    modifier = Modifier.padding(top = 28.dp).size(52.dp),
                 )
             }
         }
@@ -193,10 +191,10 @@ internal fun FullBleedMusicCard(
                         Brush.verticalGradient(
                             colorStops =
                                 arrayOf(
-                                    0.0f to Color.Black.copy(alpha = 0.14f),
-                                    0.35f to Color.Black.copy(alpha = 0.52f),
-                                    0.68f to Color.Black.copy(alpha = 0.84f),
-                                    1.0f to Color.Black.copy(alpha = 0.94f),
+                                    0.0f to Color.Black.copy(alpha = 0.06f),
+                                    0.48f to Color.Black.copy(alpha = 0.48f),
+                                    0.74f to Color.Black.copy(alpha = 0.84f),
+                                    1.0f to Color.Black.copy(alpha = 0.95f),
                                 ),
                         ),
                     ),
@@ -207,9 +205,9 @@ internal fun FullBleedMusicCard(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -218,7 +216,7 @@ internal fun FullBleedMusicCard(
             ) {
                 Text(
                     text = music.title.ifBlank { "Playing" },
-                    fontSize = 16.sp,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     textAlign = TextAlign.Start,
@@ -228,7 +226,7 @@ internal fun FullBleedMusicCard(
                 if (music.artist.isNotBlank()) {
                     Text(
                         text = music.artist,
-                        fontSize = 12.5.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Normal,
                         color = Color.White.copy(alpha = 0.78f),
                         textAlign = TextAlign.Start,
@@ -251,7 +249,7 @@ internal fun FullBleedMusicCard(
                     onScrubChange = progress.onScrubChange,
                     onScrubCommit = progress.onScrubCommit,
                     onScrubCancel = progress.onScrubCancel,
-                    modifier = Modifier.fillMaxWidth().height(28.dp),
+                    modifier = Modifier.fillMaxWidth().height(32.dp),
                 )
                 TrackTimeRow(
                     elapsedText = progress.elapsedText,
@@ -261,40 +259,32 @@ internal fun FullBleedMusicCard(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onPrev, modifier = Modifier.size(38.dp)) {
+                IconButton(onClick = onPrev, modifier = Modifier.size(46.dp)) {
                     Icon(
                         imageVector = Lucide.SkipBack,
                         contentDescription = "Previous",
                         tint = Color.White.copy(alpha = 0.90f),
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
-                SeekStepButton(
-                    label = "-10s",
-                    onClick = { onSeekBy(-SEEK_STEP_MS) },
-                )
-                IconButton(onClick = onPlayPause, modifier = Modifier.size(42.dp)) {
+                IconButton(onClick = onPlayPause, modifier = Modifier.size(52.dp)) {
                     Icon(
                         imageVector = if (music.isPlaying) Lucide.Pause else Lucide.Play,
                         contentDescription = if (music.isPlaying) "Pause" else "Play",
                         tint = Color.White,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(32.dp),
                     )
                 }
-                SeekStepButton(
-                    label = "+10s",
-                    onClick = { onSeekBy(SEEK_STEP_MS) },
-                )
-                IconButton(onClick = onNext, modifier = Modifier.size(38.dp)) {
+                IconButton(onClick = onNext, modifier = Modifier.size(46.dp)) {
                     Icon(
                         imageVector = Lucide.SkipForward,
                         contentDescription = "Next",
                         tint = Color.White.copy(alpha = 0.90f),
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
@@ -316,33 +306,6 @@ internal fun FullBleedMusicCard(
 }
 
 @Composable
-private fun SeekStepButton(
-    label: String,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier =
-            Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style =
-                TextStyle(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFeatureSettings = "tnum",
-                    color = Color.White.copy(alpha = 0.86f),
-                ),
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
 private fun TrackTimeRow(
     elapsedText: String,
     durationText: String,
@@ -357,7 +320,7 @@ private fun TrackTimeRow(
             text = elapsedText,
             style =
                 TextStyle(
-                    fontSize = 10.5.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     fontFeatureSettings = "tnum",
                     color = textColor,
@@ -368,7 +331,7 @@ private fun TrackTimeRow(
             text = durationText,
             style =
                 TextStyle(
-                    fontSize = 10.5.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     fontFeatureSettings = "tnum",
                     color = textColor,

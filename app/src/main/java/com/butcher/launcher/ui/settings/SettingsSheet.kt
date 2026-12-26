@@ -355,6 +355,190 @@ private fun ColumnScope.ThemesTab(
         )
     }
     GlassCustomizerSection(settings = settings, onUpdateSettings = onUpdateSettings)
+    MapColorsSection(settings = settings, onUpdateSettings = onUpdateSettings)
+}
+
+private data class MapColorSwatch(
+    val label: String,
+    val hex: String,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MapColorsSection(
+    settings: ButcherSettings,
+    onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
+) {
+    val hasOverrides =
+        settings.mapVehicleColorHex.isNotBlank() ||
+            settings.mapRoadMajorColorHex.isNotBlank() ||
+            settings.mapRoadMinorColorHex.isNotBlank() ||
+            settings.mapBackgroundColorHex.isNotBlank() ||
+            settings.mapWaterColorHex.isNotBlank() ||
+            settings.mapBuildingColorHex.isNotBlank()
+
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f))
+                .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "Map Colors",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "Override individual map layers or keep Default to follow your theme preset.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        MapColorSwatchRow(
+            title = "Vehicle Icon",
+            selectedHex = settings.mapVehicleColorHex,
+            swatches =
+                listOf(
+                    MapColorSwatch("White", "#F8FAFC"),
+                    MapColorSwatch("Cyan", "#22D3EE"),
+                    MapColorSwatch("Blue", "#3B82F6"),
+                    MapColorSwatch("Red", "#EF4444"),
+                    MapColorSwatch("Amber", "#F59E0B"),
+                    MapColorSwatch("Green", "#22C55E"),
+                ),
+            onSelect = { hex -> onUpdateSettings { it.copy(mapVehicleColorHex = hex) } },
+        )
+        MapColorSwatchRow(
+            title = "Main Roads / Highways",
+            selectedHex = settings.mapRoadMajorColorHex,
+            swatches =
+                listOf(
+                    MapColorSwatch("Silver", "#B8C2D1"),
+                    MapColorSwatch("Cyan", "#22D3EE"),
+                    MapColorSwatch("Blue", "#3B82F6"),
+                    MapColorSwatch("Amber", "#F59E0B"),
+                    MapColorSwatch("Red", "#EF4444"),
+                    MapColorSwatch("Emerald", "#10B981"),
+                ),
+            onSelect = { hex -> onUpdateSettings { it.copy(mapRoadMajorColorHex = hex) } },
+        )
+        MapColorSwatchRow(
+            title = "Local Streets",
+            selectedHex = settings.mapRoadMinorColorHex,
+            swatches =
+                listOf(
+                    MapColorSwatch("Slate", "#334155"),
+                    MapColorSwatch("Dim Blue", "#1E3A5F"),
+                    MapColorSwatch("Gray", "#4B5563"),
+                    MapColorSwatch("Steel", "#475569"),
+                    MapColorSwatch("Teal", "#164E63"),
+                ),
+            onSelect = { hex -> onUpdateSettings { it.copy(mapRoadMinorColorHex = hex) } },
+        )
+        MapColorSwatchRow(
+            title = "Map Base / Land",
+            selectedHex = settings.mapBackgroundColorHex,
+            swatches =
+                listOf(
+                    MapColorSwatch("Obsidian", "#0B0D10"),
+                    MapColorSwatch("Charcoal", "#12151A"),
+                    MapColorSwatch("Navy", "#0C1320"),
+                    MapColorSwatch("Graphite", "#181A1E"),
+                    MapColorSwatch("Midnight", "#05070A"),
+                ),
+            onSelect = { hex -> onUpdateSettings { it.copy(mapBackgroundColorHex = hex) } },
+        )
+        MapColorSwatchRow(
+            title = "Water",
+            selectedHex = settings.mapWaterColorHex,
+            swatches =
+                listOf(
+                    MapColorSwatch("Navy", "#112840"),
+                    MapColorSwatch("Deep Sea", "#0B1A2B"),
+                    MapColorSwatch("Teal", "#0E3B43"),
+                    MapColorSwatch("Slate", "#1B365D"),
+                    MapColorSwatch("Black", "#090B0E"),
+                ),
+            onSelect = { hex -> onUpdateSettings { it.copy(mapWaterColorHex = hex) } },
+        )
+        MapColorSwatchRow(
+            title = "3D Buildings",
+            selectedHex = settings.mapBuildingColorHex,
+            swatches =
+                listOf(
+                    MapColorSwatch("Steel", "#2E3238"),
+                    MapColorSwatch("Charcoal", "#1E2228"),
+                    MapColorSwatch("Blue", "#253042"),
+                    MapColorSwatch("Slate", "#3B4252"),
+                    MapColorSwatch("Stone", "#3A3532"),
+                ),
+            onSelect = { hex -> onUpdateSettings { it.copy(mapBuildingColorHex = hex) } },
+        )
+
+        if (hasOverrides) {
+            OutlinedButton(
+                onClick = {
+                    onUpdateSettings {
+                        it.copy(
+                            mapVehicleColorHex = "",
+                            mapRoadMajorColorHex = "",
+                            mapRoadMinorColorHex = "",
+                            mapBackgroundColorHex = "",
+                            mapWaterColorHex = "",
+                            mapBuildingColorHex = "",
+                        )
+                    }
+                },
+            ) {
+                Icon(
+                    imageVector = Lucide.RotateCcw,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Reset Map Colors")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MapColorSwatchRow(
+    title: String,
+    selectedHex: String,
+    swatches: List<MapColorSwatch>,
+    onSelect: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Medium,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = selectedHex.isBlank(),
+                onClick = { onSelect("") },
+                label = { Text("Default") },
+            )
+            swatches.forEach { swatch ->
+                FilterChip(
+                    selected = selectedHex.equals(swatch.hex, ignoreCase = true),
+                    onClick = { onSelect(swatch.hex) },
+                    label = { Text(swatch.label) },
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -852,8 +1036,8 @@ private fun ColumnScope.MusicDockTab(
     }
 
     SettingSwitchRow(
-        title = "Show Live Trip Stats When Idle",
-        subtitle = "Show distance, time & avg speed when no music is playing. Turn off to shrink & center the dock.",
+        title = "Show Live Trip Stats",
+        subtitle = "Show compact distance, time & avg speed above the speedometer. Tap to open full trip stats.",
         checked = state.settings.showTripWhenIdle,
         onCheckedChange = { enabled -> onUpdateSettings { it.copy(showTripWhenIdle = enabled) } },
     )

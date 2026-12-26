@@ -87,6 +87,12 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_GLASS_BLUR_DP] = safeFloat(next.glassBlurDp, 18f, 0f, 30f)
             prefs[KEY_GLASS_BORDER_ALPHA] = safeFloat(next.glassBorderAlpha, 0.0f, 0f, 0.45f)
             prefs[KEY_CARD_CORNER_RADIUS_DP] = safeFloat(next.cardCornerRadiusDp, 12f, 8f, 26f)
+            prefs[KEY_MAP_VEHICLE_COLOR] = next.mapVehicleColorHex.trim()
+            prefs[KEY_MAP_ROAD_MAJOR_COLOR] = next.mapRoadMajorColorHex.trim()
+            prefs[KEY_MAP_ROAD_MINOR_COLOR] = next.mapRoadMinorColorHex.trim()
+            prefs[KEY_MAP_BACKGROUND_COLOR] = next.mapBackgroundColorHex.trim()
+            prefs[KEY_MAP_WATER_COLOR] = next.mapWaterColorHex.trim()
+            prefs[KEY_MAP_BUILDING_COLOR] = next.mapBuildingColorHex.trim()
         }
     }
 
@@ -180,6 +186,12 @@ internal class ButcherSettingsRepository private constructor(
             glassBlurDp = safeFloat(prefs[KEY_GLASS_BLUR_DP], defaults.glassBlurDp, 0f, 30f),
             glassBorderAlpha = safeFloat(prefs[KEY_GLASS_BORDER_ALPHA], defaults.glassBorderAlpha, 0f, 0.45f),
             cardCornerRadiusDp = safeFloat(prefs[KEY_CARD_CORNER_RADIUS_DP], defaults.cardCornerRadiusDp, 8f, 26f),
+            mapVehicleColorHex = prefs[KEY_MAP_VEHICLE_COLOR].orEmpty(),
+            mapRoadMajorColorHex = prefs[KEY_MAP_ROAD_MAJOR_COLOR].orEmpty(),
+            mapRoadMinorColorHex = prefs[KEY_MAP_ROAD_MINOR_COLOR].orEmpty(),
+            mapBackgroundColorHex = prefs[KEY_MAP_BACKGROUND_COLOR].orEmpty(),
+            mapWaterColorHex = prefs[KEY_MAP_WATER_COLOR].orEmpty(),
+            mapBuildingColorHex = prefs[KEY_MAP_BUILDING_COLOR].orEmpty(),
         )
     }
 
@@ -252,6 +264,12 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_GLASS_BLUR_DP = floatPreferencesKey("glass_blur_dp")
         private val KEY_GLASS_BORDER_ALPHA = floatPreferencesKey("glass_border_alpha")
         private val KEY_CARD_CORNER_RADIUS_DP = floatPreferencesKey("card_corner_radius_dp")
+        private val KEY_MAP_VEHICLE_COLOR = stringPreferencesKey("map_vehicle_color_hex")
+        private val KEY_MAP_ROAD_MAJOR_COLOR = stringPreferencesKey("map_road_major_color_hex")
+        private val KEY_MAP_ROAD_MINOR_COLOR = stringPreferencesKey("map_road_minor_color_hex")
+        private val KEY_MAP_BACKGROUND_COLOR = stringPreferencesKey("map_background_color_hex")
+        private val KEY_MAP_WATER_COLOR = stringPreferencesKey("map_water_color_hex")
+        private val KEY_MAP_BUILDING_COLOR = stringPreferencesKey("map_building_color_hex")
         private val KEY_LAST_LAT = doublePreferencesKey("last_known_lat")
         private val KEY_LAST_LON = doublePreferencesKey("last_known_lon")
         private val KEY_LAST_BEARING = floatPreferencesKey("last_known_bearing")

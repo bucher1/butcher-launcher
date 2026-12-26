@@ -68,6 +68,28 @@ internal data class MapCameraParams(
     val show3dBuildings: Boolean,
 )
 
+internal data class MapColorOverrides(
+    val vehicleHex: String = "",
+    val roadMajorHex: String = "",
+    val roadMinorHex: String = "",
+    val backgroundHex: String = "",
+    val waterHex: String = "",
+    val buildingHex: String = "",
+) {
+    val hasAny: Boolean
+        get() =
+            vehicleHex.isNotBlank() ||
+                roadMajorHex.isNotBlank() ||
+                roadMinorHex.isNotBlank() ||
+                backgroundHex.isNotBlank() ||
+                waterHex.isNotBlank() ||
+                buildingHex.isNotBlank()
+}
+
+private val HEX_COLOR_REGEX = Regex("^#[0-9A-Fa-f]{6}$")
+
+private fun sanitizeHex(raw: String): String = raw.trim().takeIf { HEX_COLOR_REGEX.matches(it) }.orEmpty()
+
 /**
  * Full-screen MapLibre GL WebView with center-locked camera and dynamic preset recoloring.
  */
@@ -83,6 +105,7 @@ internal fun ButcherMapView(
     modifier: Modifier = Modifier,
     bottomSafeFraction: Float = BOTTOM_SAFE_FRACTION,
     leftSafeFraction: Float = 0f,
+    colorOverrides: MapColorOverrides = MapColorOverrides(),
 ) {
     val context = LocalContext.current
     val themeSpec = LocalButcherThemeSpec.current
@@ -101,10 +124,30 @@ internal fun ButcherMapView(
     var lastHandledRecenterNonce by remember { mutableIntStateOf(recenterNonce) }
 
     val styleUrl = if (mapPalette.useLightBase) LIGHT_STYLE_URL else DARK_STYLE_URL
-    val markerColor = mapPalette.markerHex
-    val buildingColor = mapPalette.buildingHex
-    val bgColorInt = remember(mapPalette.bgHex) { mapPalette.bgHex.toColorInt() }
-    val styleKey = "${themeSpec.preset.name}:$styleUrl"
+    val customVehicle = sanitizeHex(colorOverrides.vehicleHex)
+    val customRoadMajor = sanitizeHex(colorOverrides.roadMajorHex)
+    val customRoadMinor = sanitizeHex(colorOverrides.roadMinorHex)
+    val customBg = sanitizeHex(colorOverrides.backgroundHex)
+    val customWater = sanitizeHex(colorOverrides.waterHex)
+    val customBuilding = sanitizeHex(colorOverrides.buildingHex)
+    val hasCustomRecolor =
+        customRoadMajor.isNotEmpty() ||
+            customRoadMinor.isNotEmpty() ||
+            customBg.isNotEmpty() ||
+            customWater.isNotEmpty() ||
+            customBuilding.isNotEmpty()
+    val effectiveBg = customBg.ifEmpty { mapPalette.accentBg.ifEmpty { mapPalette.bgHex } }
+    val effectiveWater = customWater.ifEmpty { mapPalette.accentWater }
+    val effectiveLand = customBg.ifEmpty { mapPalette.accentLand }
+    val effectiveRoadMajor = customRoadMajor.ifEmpty { mapPalette.accentRoadMajor }
+    val effectiveRoadMinor = customRoadMinor.ifEmpty { mapPalette.accentRoadMinor }
+    val effectiveBuilding = customBuilding.ifEmpty { mapPalette.accentBuilding.ifEmpty { mapPalette.buildingHex } }
+    val markerColor = customVehicle.ifEmpty { mapPalette.markerHex }
+    val buildingColor = customBuilding.ifEmpty { mapPalette.buildingHex }
+    val bgColorInt = remember(effectiveBg) { effectiveBg.toColorInt() }
+    val styleKey =
+        "${themeSpec.preset.name}:$styleUrl:" +
+            "$customBg:$customWater:$customRoadMajor:$customRoadMinor:$customBuilding"
     val currentMarkerColor by rememberUpdatedState(markerColor)
     val currentBottomSafe by rememberUpdatedState(bottomSafeFraction)
     val currentLeftSafe by rememberUpdatedState(leftSafeFraction)
@@ -177,19 +220,21 @@ internal fun ButcherMapView(
         val isInitialPlainStyle =
             appliedStyleKey.isEmpty() &&
                 mapPalette.accentBg.isEmpty() &&
+                !hasCustomRecolor &&
                 styleUrl == initialLoadedStyleUrl
         appliedStyleKey = styleKey
         if (isInitialPlainStyle) return@LaunchedEffect
+        val sendBg = if (hasCustomRecolor) effectiveBg else mapPalette.accentBg
         val script =
             "window.setStyleUrl && window.setStyleUrl(" +
                 "'$styleUrl'," +
-                "'${mapPalette.accentBg}'," +
-                "'${mapPalette.accentWater}'," +
-                "'${mapPalette.accentLand}'," +
-                "'${mapPalette.accentRoadMajor}'," +
-                "'${mapPalette.accentRoadMinor}'," +
+                "'$sendBg'," +
+                "'$effectiveWater'," +
+                "'$effectiveLand'," +
+                "'$effectiveRoadMajor'," +
+                "'$effectiveRoadMinor'," +
                 "'${mapPalette.accentRoadCasing}'," +
-                "'${mapPalette.accentBuilding}'," +
+                "'$effectiveBuilding'," +
                 "'${mapPalette.accentLabel}'," +
                 "false)"
         view.evaluateJavascript(script, null)

@@ -49,7 +49,7 @@ class ButcherCoreTests {
         assertEquals(HudLayoutStyle.FLOATING_GLASS, defaults.hudLayout)
         assertEquals(1, HudLayoutStyle.entries.size)
         assertEquals(5, defaults.musicAutoHideSeconds)
-        assertTrue(defaults.showTripWhenIdle)
+        assertFalse(defaults.showTripWhenIdle)
         assertEquals(0, defaults.overspeedBufferUnits)
         assertFalse(defaults.allowMeteredDownloads)
         assertFalse(defaults.onboardingCompleted)
