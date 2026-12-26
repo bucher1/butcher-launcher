@@ -34,6 +34,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -364,6 +365,20 @@ private data class MapColorSwatch(
     val hex: String,
 )
 
+private val ROAD_SWATCHES =
+    listOf(
+        MapColorSwatch("Silver", "#B8C2D1"),
+        MapColorSwatch("Slate", "#334155"),
+        MapColorSwatch("Dim Blue", "#1E3A5F"),
+        MapColorSwatch("Steel", "#475569"),
+        MapColorSwatch("Cyan", "#22D3EE"),
+        MapColorSwatch("Blue", "#3B82F6"),
+        MapColorSwatch("Teal", "#164E63"),
+        MapColorSwatch("Amber", "#F59E0B"),
+        MapColorSwatch("Red", "#EF4444"),
+        MapColorSwatch("Emerald", "#10B981"),
+    )
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MapColorsSection(
@@ -377,6 +392,13 @@ private fun MapColorsSection(
             settings.mapBackgroundColorHex.isNotBlank() ||
             settings.mapWaterColorHex.isNotBlank() ||
             settings.mapBuildingColorHex.isNotBlank()
+    val isFemtoPreset =
+        settings.mapBackgroundColorHex.equals("#14161A", ignoreCase = true) &&
+            settings.mapWaterColorHex.equals("#112840", ignoreCase = true) &&
+            settings.mapRoadMajorColorHex.equals("#B8C2D1", ignoreCase = true) &&
+            settings.mapRoadMinorColorHex.equals("#2A303A", ignoreCase = true) &&
+            settings.mapBuildingColorHex.equals("#2E3238", ignoreCase = true) &&
+            settings.mapVehicleColorHex.equals("#F8FAFC", ignoreCase = true)
 
     Column(
         modifier =
@@ -387,16 +409,41 @@ private fun MapColorsSection(
                 .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = "Map Colors",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = "Override individual map layers or keep Default to follow your theme preset.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f).padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Map Colors",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Override individual map layers or keep Default to follow your theme preset.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            FilterChip(
+                selected = isFemtoPreset,
+                onClick = {
+                    onUpdateSettings {
+                        it.copy(
+                            mapBackgroundColorHex = "#14161A",
+                            mapWaterColorHex = "#112840",
+                            mapRoadMajorColorHex = "#B8C2D1",
+                            mapRoadMinorColorHex = "#2A303A",
+                            mapBuildingColorHex = "#2E3238",
+                            mapVehicleColorHex = "#F8FAFC",
+                        )
+                    }
+                },
+                label = { Text("Femto") },
             )
         }
 
@@ -417,28 +464,13 @@ private fun MapColorsSection(
         MapColorSwatchRow(
             title = "Main Roads / Highways",
             selectedHex = settings.mapRoadMajorColorHex,
-            swatches =
-                listOf(
-                    MapColorSwatch("Silver", "#B8C2D1"),
-                    MapColorSwatch("Cyan", "#22D3EE"),
-                    MapColorSwatch("Blue", "#3B82F6"),
-                    MapColorSwatch("Amber", "#F59E0B"),
-                    MapColorSwatch("Red", "#EF4444"),
-                    MapColorSwatch("Emerald", "#10B981"),
-                ),
+            swatches = ROAD_SWATCHES,
             onSelect = { hex -> onUpdateSettings { it.copy(mapRoadMajorColorHex = hex) } },
         )
         MapColorSwatchRow(
             title = "Local Streets",
             selectedHex = settings.mapRoadMinorColorHex,
-            swatches =
-                listOf(
-                    MapColorSwatch("Slate", "#334155"),
-                    MapColorSwatch("Dim Blue", "#1E3A5F"),
-                    MapColorSwatch("Gray", "#4B5563"),
-                    MapColorSwatch("Steel", "#475569"),
-                    MapColorSwatch("Teal", "#164E63"),
-                ),
+            swatches = ROAD_SWATCHES,
             onSelect = { hex -> onUpdateSettings { it.copy(mapRoadMinorColorHex = hex) } },
         )
         MapColorSwatchRow(
@@ -516,6 +548,11 @@ private fun MapColorSwatchRow(
     swatches: List<MapColorSwatch>,
     onSelect: (String) -> Unit,
 ) {
+    val isKnownSwatch = swatches.any { selectedHex.equals(it.hex, ignoreCase = true) }
+    val isCustomActive = selectedHex.isNotBlank() && !isKnownSwatch
+    var showCustomInput by remember { mutableStateOf(false) }
+    var hexDraft by remember(selectedHex) { mutableStateOf(selectedHex.ifBlank { "#" }) }
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = title,
@@ -527,16 +564,53 @@ private fun MapColorSwatchRow(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FilterChip(
-                selected = selectedHex.isBlank(),
-                onClick = { onSelect("") },
+                selected = selectedHex.isBlank() && !showCustomInput,
+                onClick = {
+                    showCustomInput = false
+                    onSelect("")
+                },
                 label = { Text("Default") },
             )
             swatches.forEach { swatch ->
                 FilterChip(
-                    selected = selectedHex.equals(swatch.hex, ignoreCase = true),
-                    onClick = { onSelect(swatch.hex) },
+                    selected = selectedHex.equals(swatch.hex, ignoreCase = true) && !showCustomInput,
+                    onClick = {
+                        showCustomInput = false
+                        onSelect(swatch.hex)
+                    },
                     label = { Text(swatch.label) },
                 )
+            }
+            FilterChip(
+                selected = showCustomInput || isCustomActive,
+                onClick = { showCustomInput = !showCustomInput },
+                label = { Text(if (isCustomActive) "Custom ($selectedHex)" else "Custom") },
+            )
+        }
+        if (showCustomInput) {
+            val normalized = hexDraft.trim().let { if (it.startsWith("#")) it else "#$it" }
+            val isValidHex = normalized.matches(Regex("^#[0-9a-fA-F]{6}$"))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = hexDraft,
+                    onValueChange = { hexDraft = it.take(7) },
+                    singleLine = true,
+                    placeholder = { Text("#RRGGBB") },
+                    isError = hexDraft.length > 1 && !isValidHex,
+                    modifier = Modifier.width(140.dp),
+                )
+                OutlinedButton(
+                    onClick = {
+                        onSelect(normalized.uppercase())
+                        showCustomInput = false
+                    },
+                    enabled = isValidHex,
+                ) {
+                    Text("Apply")
+                }
             }
         }
     }

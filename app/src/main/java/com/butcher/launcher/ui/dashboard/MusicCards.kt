@@ -218,7 +218,7 @@ internal fun FullBleedMusicCard(
             ) {
                 Text(
                     text = music.title.ifBlank { "Playing" },
-                    fontSize = 20.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     textAlign = TextAlign.Start,
@@ -228,7 +228,7 @@ internal fun FullBleedMusicCard(
                 if (music.artist.isNotBlank()) {
                     Text(
                         text = music.artist,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Normal,
                         color = Color.White.copy(alpha = 0.78f),
                         textAlign = TextAlign.Start,
@@ -322,7 +322,7 @@ private fun TrackTimeRow(
             text = elapsedText,
             style =
                 TextStyle(
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     fontFeatureSettings = "tnum",
                     color = textColor,
@@ -411,7 +411,7 @@ internal fun HorizontalSplitMusicCard(
         modifier =
             modifier
                 .width(420.dp)
-                .height(148.dp)
+                .height(160.dp)
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
                 .clip(cardShape),
     ) {
@@ -452,7 +452,7 @@ internal fun HorizontalSplitMusicCard(
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
                         text = music.title.ifBlank { "Playing" },
-                        fontSize = 18.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = onSurface,
                         maxLines = 1,
@@ -461,7 +461,7 @@ internal fun HorizontalSplitMusicCard(
                     if (music.artist.isNotBlank()) {
                         Text(
                             text = music.artist,
-                            fontSize = 13.5.sp,
+                            fontSize = 15.sp,
                             color = onSurfaceMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -630,7 +630,7 @@ internal fun AmbientArtMusicCard(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = music.title.ifBlank { "Playing" },
-                    fontSize = 19.sp,
+                    fontSize = 21.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     maxLines = 1,
@@ -639,7 +639,7 @@ internal fun AmbientArtMusicCard(
                 if (music.artist.isNotBlank()) {
                     Text(
                         text = music.artist,
-                        fontSize = 14.sp,
+                        fontSize = 15.5.sp,
                         color = Color.White.copy(alpha = 0.76f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -744,8 +744,8 @@ internal fun SlimTickerMusicCard(
     Box(
         modifier =
             modifier
-                .width(520.dp)
-                .height(92.dp)
+                .width(540.dp)
+                .height(118.dp)
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
                 .clip(cardShape),
     ) {
@@ -757,7 +757,7 @@ internal fun SlimTickerMusicCard(
             Box(
                 modifier =
                     Modifier
-                        .size(68.dp)
+                        .size(84.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF23262C)),
                 contentAlignment = Alignment.Center,
@@ -785,7 +785,7 @@ internal fun SlimTickerMusicCard(
             ) {
                 Text(
                     text = music.title.ifBlank { "Playing" },
-                    fontSize = 15.5.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = onSurface,
                     maxLines = 1,
@@ -794,7 +794,7 @@ internal fun SlimTickerMusicCard(
                 if (music.artist.isNotBlank()) {
                     Text(
                         text = music.artist,
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                         color = onSurfaceMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -809,7 +809,7 @@ internal fun SlimTickerMusicCard(
                     onScrubChange = progress.onScrubChange,
                     onScrubCommit = progress.onScrubCommit,
                     onScrubCancel = progress.onScrubCancel,
-                    modifier = Modifier.fillMaxWidth().height(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(20.dp),
                 )
                 TrackTimeRow(
                     elapsedText = progress.elapsedText,

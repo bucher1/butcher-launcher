@@ -30,12 +30,64 @@ const writtenChevronColors = new WeakMap<HTMLElement, string>();
 // variable are written only when it does — compared against the colour last
 // written here, as setChevronStyle does; so every write of the chevron's
 // fill and --marker-color goes through here.
+function parseHexRgb(hex: string): [number, number, number] | null {
+    const clean = hex.trim().replace(/^#/, "");
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+    const r = Number.parseInt(clean.slice(0, 2), 16);
+    const g = Number.parseInt(clean.slice(2, 4), 16);
+    const b = Number.parseInt(clean.slice(4, 6), 16);
+    return [r, g, b];
+}
+
+function clampByte(n: number): number {
+    return Math.max(0, Math.min(255, Math.round(n)));
+}
+
+function shadeHex(rgb: [number, number, number], factor: number, mixWhite: number): string {
+    const channel = (v: number): string =>
+        clampByte(v * factor * (1 - mixWhite) + 255 * mixWhite)
+            .toString(16)
+            .padStart(2, "0");
+    return `#${channel(rgb[0])}${channel(rgb[1])}${channel(rgb[2])}`;
+}
+
+function setGradientStops(root: Element, id: string, colors: ReadonlyArray<string>): void {
+    if (typeof root.querySelector !== "function") return;
+    const grad = root.querySelector(`#${id}`);
+    if (!grad) return;
+    const stops = grad.querySelectorAll("stop");
+    colors.forEach((c, idx) => {
+        stops[idx]?.setAttribute("stop-color", c);
+    });
+}
+
 export function setChevronColor(chevron: ChevronHandles, color: string): void {
     if (!color || writtenChevronColors.get(chevron.el) === color) return;
     writtenChevronColors.set(chevron.el, color);
-    chevron.path?.setAttribute("fill", color);
-    chevron.el.style.setProperty("--marker-color", color);
     const normalized = color.trim().toLowerCase();
+    const rgb = parseHexRgb(normalized);
+    if (rgb) {
+        setGradientStops(chevron.el, "chev-top-l", [
+            shadeHex(rgb, 1.0, 0.32),
+            shadeHex(rgb, 1.0, 0.08),
+            shadeHex(rgb, 0.88, 0),
+        ]);
+        setGradientStops(chevron.el, "chev-top-r", [
+            shadeHex(rgb, 0.96, 0.14),
+            shadeHex(rgb, 0.82, 0),
+        ]);
+        setGradientStops(chevron.el, "chev-base-l", [
+            shadeHex(rgb, 0.72, 0.06),
+            shadeHex(rgb, 0.48, 0),
+        ]);
+        setGradientStops(chevron.el, "chev-base-r", [
+            shadeHex(rgb, 0.62, 0),
+            shadeHex(rgb, 0.38, 0),
+        ]);
+    } else {
+        chevron.path?.setAttribute("fill", color);
+    }
+    chevron.el.style.setProperty("--marker-color", color);
     const isDarkChevron = normalized === "#18181b" || normalized === "#334155";
     if (typeof chevron.el.classList?.toggle === "function") {
         chevron.el.classList.toggle("dark-chevron", isDarkChevron);
