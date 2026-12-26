@@ -352,6 +352,7 @@ private fun ColumnScope.ThemesTab(
             onSelect = { preset -> onUpdateSettings { it.copy(nightThemePreset = preset) } },
         )
     }
+    GlassCustomizerSection(settings = settings, onUpdateSettings = onUpdateSettings)
 }
 
 @Composable

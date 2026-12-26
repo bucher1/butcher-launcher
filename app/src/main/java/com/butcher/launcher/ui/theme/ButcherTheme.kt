@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.butcher.launcher.core.common.isNightAtLocation
+import com.butcher.launcher.core.settings.GlassStylePreset
 import com.butcher.launcher.core.settings.ThemePreset
 
 internal data class MapPalette(
@@ -38,8 +39,18 @@ internal data class ButcherThemeSpec(
     val mapPalette: MapPalette,
 )
 
+internal data class ButcherGlassConfig(
+    val style: GlassStylePreset = GlassStylePreset.FEMTO_FROSTED,
+    val customColorArgb: Int = 0xFF2E3136.toInt(),
+    val opacity: Float = 0.58f,
+    val blurDp: Float = 20f,
+    val borderAlpha: Float = 0.20f,
+    val cornerRadiusDp: Float = 16f,
+)
+
 internal val LocalButcherDarkTheme = staticCompositionLocalOf { true }
 internal val LocalButcherThemeSpec = staticCompositionLocalOf { themeSpecFor(ThemePreset.OBSIDIAN_STEEL) }
+internal val LocalButcherGlassConfig = staticCompositionLocalOf { ButcherGlassConfig() }
 
 internal val GraphiteGlassDark = Color(0xFF131417)
 internal val GraphiteGlassLight = Color(0xFFF6F7F9)
@@ -149,6 +160,7 @@ internal fun ButcherTheme(
     locationLat: Double? = null,
     locationLon: Double? = null,
     nowEpochMs: Long = System.currentTimeMillis(),
+    glassConfig: ButcherGlassConfig = ButcherGlassConfig(),
     content: @Composable () -> Unit,
 ) {
     val activePreset =
@@ -162,6 +174,7 @@ internal fun ButcherTheme(
     CompositionLocalProvider(
         LocalButcherDarkTheme provides spec.isDark,
         LocalButcherThemeSpec provides spec,
+        LocalButcherGlassConfig provides glassConfig,
     ) {
         MaterialTheme(
             colorScheme = spec.colorScheme,

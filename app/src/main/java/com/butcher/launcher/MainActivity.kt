@@ -16,6 +16,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.butcher.launcher.ui.dashboard.DashboardScreen
 import com.butcher.launcher.ui.dashboard.HomeViewModel
+import com.butcher.launcher.ui.theme.ButcherGlassConfig
 import com.butcher.launcher.ui.theme.ButcherTheme
 import com.butcher.launcher.ui.theme.LocalButcherDarkTheme
 
@@ -64,6 +65,15 @@ class MainActivity : ComponentActivity() {
                 locationLat = state.location?.latitude,
                 locationLon = state.location?.longitude,
                 nowEpochMs = state.nowEpochMs,
+                glassConfig =
+                    ButcherGlassConfig(
+                        style = state.settings.glassStyle,
+                        customColorArgb = state.settings.customGlassColorArgb,
+                        opacity = state.settings.glassOpacity,
+                        blurDp = state.settings.glassBlurDp,
+                        borderAlpha = state.settings.glassBorderAlpha,
+                        cornerRadiusDp = state.settings.cardCornerRadiusDp,
+                    ),
             ) {
                 val isDark = LocalButcherDarkTheme.current
                 LaunchedEffect(isDark) {

@@ -80,6 +80,12 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_SCALE_DOCK] = safeFloat(next.dockScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
             prefs[KEY_SCALE_MUSIC] = safeFloat(next.musicScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
             prefs[KEY_SCALE_CONTROLS] = safeFloat(next.mapControlsScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
+            prefs[KEY_GLASS_STYLE] = next.glassStyle.name
+            prefs[KEY_GLASS_CUSTOM_COLOR] = next.customGlassColorArgb
+            prefs[KEY_GLASS_OPACITY] = safeFloat(next.glassOpacity, 0.58f, 0.22f, 0.95f)
+            prefs[KEY_GLASS_BLUR_DP] = safeFloat(next.glassBlurDp, 20f, 0f, 30f)
+            prefs[KEY_GLASS_BORDER_ALPHA] = safeFloat(next.glassBorderAlpha, 0.20f, 0f, 0.45f)
+            prefs[KEY_CARD_CORNER_RADIUS_DP] = safeFloat(next.cardCornerRadiusDp, 16f, 8f, 26f)
         }
     }
 
@@ -166,6 +172,12 @@ internal class ButcherSettingsRepository private constructor(
             musicScale = safeFloat(prefs[KEY_SCALE_MUSIC], defaults.musicScale, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE),
             mapControlsScale =
                 safeFloat(prefs[KEY_SCALE_CONTROLS], defaults.mapControlsScale, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE),
+            glassStyle = enumOrDefault(prefs[KEY_GLASS_STYLE], defaults.glassStyle),
+            customGlassColorArgb = prefs[KEY_GLASS_CUSTOM_COLOR] ?: defaults.customGlassColorArgb,
+            glassOpacity = safeFloat(prefs[KEY_GLASS_OPACITY], defaults.glassOpacity, 0.22f, 0.95f),
+            glassBlurDp = safeFloat(prefs[KEY_GLASS_BLUR_DP], defaults.glassBlurDp, 0f, 30f),
+            glassBorderAlpha = safeFloat(prefs[KEY_GLASS_BORDER_ALPHA], defaults.glassBorderAlpha, 0f, 0.45f),
+            cardCornerRadiusDp = safeFloat(prefs[KEY_CARD_CORNER_RADIUS_DP], defaults.cardCornerRadiusDp, 8f, 26f),
         )
     }
 
@@ -231,6 +243,12 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_SCALE_DOCK = floatPreferencesKey("scale_dock")
         private val KEY_SCALE_MUSIC = floatPreferencesKey("scale_music")
         private val KEY_SCALE_CONTROLS = floatPreferencesKey("scale_map_controls")
+        private val KEY_GLASS_STYLE = stringPreferencesKey("glass_style")
+        private val KEY_GLASS_CUSTOM_COLOR = intPreferencesKey("glass_custom_color")
+        private val KEY_GLASS_OPACITY = floatPreferencesKey("glass_opacity")
+        private val KEY_GLASS_BLUR_DP = floatPreferencesKey("glass_blur_dp")
+        private val KEY_GLASS_BORDER_ALPHA = floatPreferencesKey("glass_border_alpha")
+        private val KEY_CARD_CORNER_RADIUS_DP = floatPreferencesKey("card_corner_radius_dp")
         private val KEY_LAST_LAT = doublePreferencesKey("last_known_lat")
         private val KEY_LAST_LON = doublePreferencesKey("last_known_lon")
         private val KEY_LAST_BEARING = floatPreferencesKey("last_known_bearing")

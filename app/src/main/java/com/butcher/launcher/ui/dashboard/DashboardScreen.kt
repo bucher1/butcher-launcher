@@ -91,6 +91,7 @@ import com.butcher.launcher.ui.drawer.AppDrawerSheet
 import com.butcher.launcher.ui.map.ButcherMapView
 import com.butcher.launcher.ui.map.MapCameraParams
 import com.butcher.launcher.ui.settings.SettingsSheet
+import com.butcher.launcher.ui.theme.LocalButcherGlassConfig
 import com.butcher.launcher.ui.theme.LocalButcherThemeSpec
 import com.butcher.launcher.ui.theme.butcherGlass
 import com.composables.icons.lucide.Bell
@@ -557,7 +558,7 @@ internal fun SplitSpeedometerCard(
         speedLimit != null && overspeedBufferUnits > 0 && speedInt > speedLimit + overspeedBufferUnits
     val activeColor = if (exceeded) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurface
     val inactiveTickColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f)
-    val cardShape = RoundedCornerShape(16.dp)
+    val cardShape = RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
     val gaugeCeiling =
         if (useMph) {
             maxOf(100f, (speedLimit?.toFloat() ?: 80f) * 1.4f)
@@ -687,7 +688,7 @@ internal fun SplitMediaDockCard(
         !state.music.hasListenerPermission || (state.music.hasActiveSession && musicVisible)
     val showTrip = !showMusic && state.settings.showTripWhenIdle
     val showTopCard = showMusic || showTrip
-    val cardShape = RoundedCornerShape(16.dp)
+    val cardShape = RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
 
     Column(
         modifier = modifier.width(336.dp),
@@ -1127,8 +1128,13 @@ internal fun GraphiteMapControls(
     Column(
         modifier =
             modifier
-                .butcherGlass(shape = RoundedCornerShape(12.dp), hazeState = hazeState)
-                .padding(horizontal = 4.dp, vertical = 6.dp),
+                .butcherGlass(
+                    shape =
+                        RoundedCornerShape(
+                            (LocalButcherGlassConfig.current.cornerRadiusDp - 4f).coerceAtLeast(8f).dp,
+                        ),
+                    hazeState = hazeState,
+                ).padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         IconButton(onClick = onRecenter) {

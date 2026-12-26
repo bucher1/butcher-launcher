@@ -15,7 +15,7 @@ ij_kotlin_allow_trailing_comma = true
 ij_kotlin_allow_trailing_comma_on_call_site = true
 ktlint_standard_function-naming = disabled
 ktlint_standard_multiline-expression-wrapping = disabled
-compose_allowed_composition_locals = LocalButcherDarkTheme,LocalButcherThemeSpec,LocalButcherFontFamily
+compose_allowed_composition_locals = LocalButcherDarkTheme,LocalButcherThemeSpec,LocalButcherFontFamily,LocalButcherGlassConfig
 
 [*.{xml,json,yml,yaml,toml}]
 indent_size = 2

@@ -82,9 +82,9 @@
                 position: relative;
                 z-index: 2;
                 overflow: visible;
-                filter: drop-shadow(0 0 10px rgba(226, 240, 255, 0.62))
-                    drop-shadow(0 0 3px rgba(255, 255, 255, 0.55))
-                    drop-shadow(0 8px 10px rgba(0, 0, 0, 0.72));
+                filter: drop-shadow(0 0 7px rgba(240, 246, 255, 0.5))
+                    drop-shadow(0 0 2px rgba(255, 255, 255, 0.46))
+                    drop-shadow(0 5px 7px rgba(0, 0, 0, 0.65));
             }
             .self-marker .halo-ring {
                 display: none;
@@ -132,8 +132,8 @@
             <!-- Decorative self-location chevron; the host UI owns the accessible name. -->
             <span class="halo-ring"></span>
             <svg
-                width="58"
-                height="58"
+                width="44"
+                height="44"
                 viewBox="0 0 64 64"
                 xmlns="http://www.w3.org/2000/svg"
                 aria-hidden="true"
@@ -161,76 +161,76 @@
                 <!-- Anchor path kept transparent so chevron.ts theme tinting preserves the 3D pearl-white bevel -->
                 <path d="M32 7 L54 49 L32 39 L10 49 Z" fill="#F8FAFC" fill-opacity="0" />
                 <g class="chev-light">
-                    <!-- 3D extruded metallic lower bevel (left + right thickness wall) -->
+                    <!-- Refined aerodynamic 3D lower bevel -->
                     <path
-                        d="M10 47.5 L32 37.5 L32 43.2 L12.2 52.5 C10.4 53.3 9.2 51.6 10 49.8 Z"
+                        d="M14 48.2 L32 39.2 L32 43.8 L15.8 52.0 C14.2 52.7 13.2 51.2 14 49.6 Z"
                         fill="url(#chev-base-l)"
                     />
                     <path
-                        d="M54 47.5 L32 37.5 L32 43.2 L51.8 52.5 C53.6 53.3 54.8 51.6 54 49.8 Z"
+                        d="M50 48.2 L32 39.2 L32 43.8 L48.2 52.0 C49.8 52.7 50.8 51.2 50 49.6 Z"
                         fill="url(#chev-base-r)"
                     />
                     <!-- Sculpted 3D top face: left bright pearl-white facet -->
                     <path
-                        d="M32 6.8 C31.2 6.8 30.5 7.3 30.1 8.1 L10.2 46.8 C9.4 48.3 10.9 50.0 12.5 49.3 L32 40.2 Z"
+                        d="M32 7.5 C31.3 7.5 30.7 8.0 30.4 8.7 L14.2 47.4 C13.6 48.8 14.9 50.2 16.3 49.5 L32 41.2 Z"
                         fill="url(#chev-top-l)"
                     />
-                    <!-- Sculpted 3D top face: right cool metallic-silver facet -->
+                    <!-- Sculpted 3D top face: right brushed-silver facet -->
                     <path
-                        d="M32 6.8 C32.8 6.8 33.5 7.3 33.9 8.1 L53.8 46.8 C54.6 48.3 53.1 50.0 51.5 49.3 L32 40.2 Z"
+                        d="M32 7.5 C32.7 7.5 33.3 8.0 33.6 8.7 L49.8 47.4 C50.4 48.8 49.1 50.2 47.7 49.5 L32 41.2 Z"
                         fill="url(#chev-top-r)"
                     />
-                    <!-- Luminous specular center ridge -->
+                    <!-- Crisp specular center ridge -->
                     <line
                         x1="32"
-                        y1="7.8"
+                        y1="8.4"
                         x2="32"
-                        y2="40.0"
+                        y2="41.0"
                         stroke="rgba(255,255,255,0.96)"
-                        stroke-width="1.35"
+                        stroke-width="1.25"
                         stroke-linecap="round"
                     />
-                    <!-- Crisp outer specular rim -->
+                    <!-- Sleek outer specular rim -->
                     <path
-                        d="M32 7.2 L53.3 47.2 C53.8 48.3 52.7 49.4 51.6 48.9 L32 39.8 L12.4 48.9 C11.3 49.4 10.2 48.3 10.7 47.2 Z"
+                        d="M32 7.9 L49.4 47.8 C49.8 48.8 48.9 49.7 47.9 49.2 L32 40.9 L16.1 49.2 C15.1 49.7 14.2 48.8 14.6 47.8 Z"
                         fill="none"
-                        stroke="rgba(255,255,255,0.88)"
-                        stroke-width="1.15"
+                        stroke="rgba(255,255,255,0.86)"
+                        stroke-width="1.05"
                         stroke-linejoin="round"
                     />
                 </g>
                 <g class="chev-dark">
-                    <!-- Day-mode sculpted obsidian 3D bevel -->
+                    <!-- Day-mode aerodynamic obsidian 3D bevel -->
                     <path
-                        d="M10 47.5 L32 37.5 L32 43.2 L12.2 52.5 C10.4 53.3 9.2 51.6 10 49.8 Z"
+                        d="M14 48.2 L32 39.2 L32 43.8 L15.8 52.0 C14.2 52.7 13.2 51.2 14 49.6 Z"
                         fill="#18181B"
                     />
                     <path
-                        d="M54 47.5 L32 37.5 L32 43.2 L51.8 52.5 C53.6 53.3 54.8 51.6 54 49.8 Z"
+                        d="M50 48.2 L32 39.2 L32 43.8 L48.2 52.0 C49.8 52.7 50.8 51.2 50 49.6 Z"
                         fill="#09090B"
                     />
                     <path
-                        d="M32 6.8 C31.2 6.8 30.5 7.3 30.1 8.1 L10.2 46.8 C9.4 48.3 10.9 50.0 12.5 49.3 L32 40.2 Z"
+                        d="M32 7.5 C31.3 7.5 30.7 8.0 30.4 8.7 L14.2 47.4 C13.6 48.8 14.9 50.2 16.3 49.5 L32 41.2 Z"
                         fill="#3F3F46"
                     />
                     <path
-                        d="M32 6.8 C32.8 6.8 33.5 7.3 33.9 8.1 L53.8 46.8 C54.6 48.3 53.1 50.0 51.5 49.3 L32 40.2 Z"
+                        d="M32 7.5 C32.7 7.5 33.3 8.0 33.6 8.7 L49.8 47.4 C50.4 48.8 49.1 50.2 47.7 49.5 L32 41.2 Z"
                         fill="#18181B"
                     />
                     <line
                         x1="32"
-                        y1="7.8"
+                        y1="8.4"
                         x2="32"
-                        y2="40.0"
+                        y2="41.0"
                         stroke="rgba(255,255,255,0.55)"
-                        stroke-width="1.25"
+                        stroke-width="1.2"
                         stroke-linecap="round"
                     />
                     <path
-                        d="M32 7.2 L53.3 47.2 C53.8 48.3 52.7 49.4 51.6 48.9 L32 39.8 L12.4 48.9 C11.3 49.4 10.2 48.3 10.7 47.2 Z"
+                        d="M32 7.9 L49.4 47.8 C49.8 48.8 48.9 49.7 47.9 49.2 L32 40.9 L16.1 49.2 C15.1 49.7 14.2 48.8 14.6 47.8 Z"
                         fill="none"
-                        stroke="rgba(255,255,255,0.75)"
-                        stroke-width="1.2"
+                        stroke="rgba(255,255,255,0.72)"
+                        stroke-width="1.1"
                         stroke-linejoin="round"
                     />
                 </g>

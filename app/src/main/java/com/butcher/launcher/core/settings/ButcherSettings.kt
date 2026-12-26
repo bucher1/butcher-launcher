@@ -10,6 +10,15 @@ internal enum class ThemeMode {
     SYSTEM,
 }
 
+internal enum class GlassStylePreset(
+    val displayName: String,
+    val subtitle: String,
+) {
+    FEMTO_FROSTED("Femto Frosted", "Greyish translucent glass"),
+    OBSIDIAN_DARK("Obsidian", "Deep smoked dark glass"),
+    CUSTOM("Custom", "Color wheel & tuning"),
+}
+
 internal enum class ThemePreset(
     val displayName: String,
     val subtitle: String,
@@ -100,6 +109,12 @@ internal data class ButcherSettings(
     val dockScale: Float = 1.0f,
     val musicScale: Float = 1.0f,
     val mapControlsScale: Float = 1.0f,
+    val glassStyle: GlassStylePreset = GlassStylePreset.FEMTO_FROSTED,
+    val customGlassColorArgb: Int = 0xFF2E3136.toInt(),
+    val glassOpacity: Float = 0.58f,
+    val glassBlurDp: Float = 20f,
+    val glassBorderAlpha: Float = 0.20f,
+    val cardCornerRadiusDp: Float = 16f,
 ) {
     fun effectiveScale(elementScale: Float): Float = (overallUiScale * elementScale).coerceIn(0.65f, 1.85f)
 

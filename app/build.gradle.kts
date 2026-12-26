@@ -52,7 +52,7 @@ spotless {
             ).editorConfigOverride(
                 mapOf(
                     "compose_allowed_composition_locals" to
-                        "LocalButcherDarkTheme,LocalButcherThemeSpec,LocalButcherFontFamily",
+                        "LocalButcherDarkTheme,LocalButcherThemeSpec,LocalButcherFontFamily,LocalButcherGlassConfig",
                 ),
             )
     }
@@ -73,8 +73,8 @@ android {
         versionCode =
             versionCodeEnv?.let {
                 it.toIntOrNull() ?: error("VERSION_CODE is set but not a valid integer: \"$it\"")
-            } ?: 39
-        versionName = System.getenv("VERSION_NAME") ?: "0.4.3-beta"
+            } ?: 40
+        versionName = System.getenv("VERSION_NAME") ?: "0.4.4-beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
