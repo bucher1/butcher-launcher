@@ -111,10 +111,10 @@ internal data class ButcherSettings(
     val mapControlsScale: Float = 1.0f,
     val glassStyle: GlassStylePreset = GlassStylePreset.FEMTO_FROSTED,
     val customGlassColorArgb: Int = 0xFF2E3136.toInt(),
-    val glassOpacity: Float = 0.58f,
-    val glassBlurDp: Float = 20f,
-    val glassBorderAlpha: Float = 0.20f,
-    val cardCornerRadiusDp: Float = 16f,
+    val glassOpacity: Float = 0.22f,
+    val glassBlurDp: Float = 17f,
+    val glassBorderAlpha: Float = 0.10f,
+    val cardCornerRadiusDp: Float = 8f,
 ) {
     fun effectiveScale(elementScale: Float): Float = (overallUiScale * elementScale).coerceIn(0.65f, 1.85f)
 

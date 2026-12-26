@@ -82,10 +82,10 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_SCALE_CONTROLS] = safeFloat(next.mapControlsScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
             prefs[KEY_GLASS_STYLE] = next.glassStyle.name
             prefs[KEY_GLASS_CUSTOM_COLOR] = next.customGlassColorArgb
-            prefs[KEY_GLASS_OPACITY] = safeFloat(next.glassOpacity, 0.58f, 0.22f, 0.95f)
-            prefs[KEY_GLASS_BLUR_DP] = safeFloat(next.glassBlurDp, 20f, 0f, 30f)
-            prefs[KEY_GLASS_BORDER_ALPHA] = safeFloat(next.glassBorderAlpha, 0.20f, 0f, 0.45f)
-            prefs[KEY_CARD_CORNER_RADIUS_DP] = safeFloat(next.cardCornerRadiusDp, 16f, 8f, 26f)
+            prefs[KEY_GLASS_OPACITY] = safeFloat(next.glassOpacity, 0.22f, 0.22f, 0.95f)
+            prefs[KEY_GLASS_BLUR_DP] = safeFloat(next.glassBlurDp, 17f, 0f, 30f)
+            prefs[KEY_GLASS_BORDER_ALPHA] = safeFloat(next.glassBorderAlpha, 0.10f, 0f, 0.45f)
+            prefs[KEY_CARD_CORNER_RADIUS_DP] = safeFloat(next.cardCornerRadiusDp, 8f, 8f, 26f)
         }
     }
 

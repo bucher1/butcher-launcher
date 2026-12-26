@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSliderState
@@ -40,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.butcher.launcher.core.settings.ButcherSettings
 import com.butcher.launcher.core.settings.GlassStylePreset
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.RotateCcw
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -68,11 +72,43 @@ internal fun GlassCustomizerSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = "Glass & Card Style",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Glass & Card Style",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            OutlinedButton(
+                onClick = {
+                    val defaults = ButcherSettings()
+                    onUpdateSettings { current ->
+                        current.copy(
+                            glassStyle = defaults.glassStyle,
+                            customGlassColorArgb = defaults.customGlassColorArgb,
+                            glassOpacity = defaults.glassOpacity,
+                            glassBlurDp = defaults.glassBlurDp,
+                            glassBorderAlpha = defaults.glassBorderAlpha,
+                            cardCornerRadiusDp = defaults.cardCornerRadiusDp,
+                        )
+                    }
+                },
+            ) {
+                Icon(
+                    imageVector = Lucide.RotateCcw,
+                    contentDescription = "Reset glass style",
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = "Reset to Default",
+                    modifier = Modifier.padding(start = 6.dp),
+                    fontSize = 12.5.sp,
+                )
+            }
+        }
         Text(
             text = "Switch between Femto greyish frosted glass, deep Obsidian, or pick any custom tint and opacity.",
             style = MaterialTheme.typography.bodySmall,
@@ -113,8 +149,10 @@ internal fun GlassCustomizerSection(
                                         GlassStylePreset.FEMTO_FROSTED -> {
                                             current.copy(
                                                 glassStyle = preset,
-                                                glassOpacity = 0.58f,
-                                                glassBorderAlpha = 0.20f,
+                                                glassOpacity = 0.22f,
+                                                glassBlurDp = 17f,
+                                                glassBorderAlpha = 0.10f,
+                                                cardCornerRadiusDp = 8f,
                                             )
                                         }
 
@@ -201,6 +239,7 @@ private fun GlassLivePreviewStrip(settings: ButcherSettings) {
             GlassStylePreset.CUSTOM -> Color(settings.customGlassColorArgb)
         }
     val shape = RoundedCornerShape(settings.cardCornerRadiusDp.dp)
+    val bAlpha = settings.glassBorderAlpha
     Box(
         modifier =
             Modifier
@@ -225,8 +264,16 @@ private fun GlassLivePreviewStrip(settings: ButcherSettings) {
                     .clip(shape)
                     .background(tint.copy(alpha = settings.glassOpacity.coerceIn(0.22f, 0.95f)), shape)
                     .border(
-                        width = 1.dp,
-                        color = Color.White.copy(alpha = settings.glassBorderAlpha.coerceIn(0f, 0.45f)),
+                        width = 1.15.dp,
+                        brush =
+                            Brush.linearGradient(
+                                colors =
+                                    listOf(
+                                        Color.White.copy(alpha = (bAlpha * 1.55f).coerceAtMost(0.65f)),
+                                        Color.White.copy(alpha = (bAlpha * 0.72f).coerceAtMost(0.35f)),
+                                        Color.White.copy(alpha = (bAlpha * 0.34f).coerceAtMost(0.22f)),
+                                    ),
+                            ),
                         shape = shape,
                     ),
             contentAlignment = Alignment.Center,

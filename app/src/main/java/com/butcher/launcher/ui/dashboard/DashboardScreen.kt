@@ -133,11 +133,8 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
-import kotlin.math.sin
 
 private const val MAP_CONTROLS_HIDE_MS = 6_000L
 
@@ -551,117 +548,61 @@ internal fun SplitSpeedometerCard(
     val animatedSpeed by animateFloatAsState(
         targetValue = speedFloat,
         animationSpec = tween(durationMillis = 620, easing = LinearEasing),
-        label = "speedometer_radial_glide",
+        label = "speedometer_digital_glide",
     )
     val shownSpeed = animatedSpeed.roundToInt().coerceAtLeast(0)
     val exceeded =
         speedLimit != null && overspeedBufferUnits > 0 && speedInt > speedLimit + overspeedBufferUnits
     val activeColor = if (exceeded) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurface
-    val inactiveTickColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f)
+    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
     val cardShape = RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
-    val gaugeCeiling =
-        if (useMph) {
-            maxOf(100f, (speedLimit?.toFloat() ?: 80f) * 1.4f)
-        } else {
-            maxOf(160f, (speedLimit?.toFloat() ?: 120f) * 1.4f)
-        }
-    val progressFraction = (animatedSpeed / gaugeCeiling).coerceIn(0f, 1f)
-    val isMoving = animatedSpeed >= 0.5f
 
     Row(
         modifier =
             modifier
-                .widthIn(min = if (speedLimit != null) 292.dp else 224.dp)
-                .height(160.dp)
+                .height(98.dp)
+                .widthIn(min = if (speedLimit != null) 276.dp else 168.dp)
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 22.dp, vertical = 10.dp),
+                .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
     ) {
-        Box(
-            modifier = Modifier.size(width = 184.dp, height = 140.dp),
-            contentAlignment = Alignment.Center,
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val cx = size.width / 2f
-                val cy = size.height * 0.56f
-                val outerR = minOf(size.width, size.height) * 0.485f
-                val totalTicks = 60
-                val startDeg = 144f
-                val sweepDeg = 252f
-                val activeTickCount = (progressFraction * totalTicks).roundToInt()
-
-                for (i in 0..totalTicks) {
-                    val frac = i.toFloat() / totalTicks.toFloat()
-                    val rad = (startDeg + frac * sweepDeg) * PI / 180.0
-                    val cosA = cos(rad).toFloat()
-                    val sinA = sin(rad).toFloat()
-                    val isMajor = i % 10 == 0
-                    val tickLen = if (isMajor) 11.5.dp.toPx() else 8.5.dp.toPx()
-                    val innerR = outerR - tickLen
-                    val isLit = isMoving && i <= activeTickCount
-                    drawLine(
-                        color = if (isLit) activeColor else inactiveTickColor,
-                        start = Offset(cx + innerR * cosA, cy + innerR * sinA),
-                        end = Offset(cx + outerR * cosA, cy + outerR * sinA),
-                        strokeWidth = if (isLit) 1.75.dp.toPx() else 1.35.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                }
-
-                // Crisp radial pointer at interpolated speed (cleanly tucked at 0)
-                val needleRad = (startDeg + progressFraction * sweepDeg) * PI / 180.0
-                val nCos = cos(needleRad).toFloat()
-                val nSin = sin(needleRad).toFloat()
-                val needleOuter = outerR + (if (isMoving) 6.dp else 2.dp).toPx()
-                val needleInner = outerR - (if (isMoving) 18.dp else 10.dp).toPx()
-                if (isMoving) {
-                    drawLine(
-                        color = activeColor.copy(alpha = 0.24f),
-                        start = Offset(cx + needleInner * nCos, cy + needleInner * nSin),
-                        end = Offset(cx + needleOuter * nCos, cy + needleOuter * nSin),
-                        strokeWidth = 6.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                }
-                drawLine(
-                    color = if (isMoving) activeColor else activeColor.copy(alpha = 0.65f),
-                    start = Offset(cx + needleInner * nCos, cy + needleInner * nSin),
-                    end = Offset(cx + needleOuter * nCos, cy + needleOuter * nSin),
-                    strokeWidth = (if (isMoving) 2.4.dp else 1.8.dp).toPx(),
-                    cap = StrokeCap.Round,
-                )
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(top = 14.dp),
-            ) {
-                Text(
-                    text = shownSpeed.toString(),
-                    style =
-                        TextStyle(
-                            fontSize = 58.sp,
-                            lineHeight = 58.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-1.8).sp,
-                            fontFeatureSettings = "tnum",
-                            color = activeColor,
-                        ),
-                )
-                Text(
-                    text = stringResource(if (useMph) R.string.unit_mph else R.string.unit_kmh).uppercase(Locale.US),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 1.4.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
-                )
-            }
+            Text(
+                text = shownSpeed.toString(),
+                style =
+                    TextStyle(
+                        fontSize = 60.sp,
+                        lineHeight = 60.sp,
+                        fontWeight = FontWeight.Light,
+                        letterSpacing = (-1.6).sp,
+                        fontFeatureSettings = "tnum",
+                        color = activeColor,
+                    ),
+            )
+            Text(
+                text = stringResource(if (useMph) R.string.unit_mph else R.string.unit_kmh).uppercase(Locale.US),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Normal,
+                letterSpacing = 0.8.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
         }
 
         if (speedLimit != null) {
-            SpeedLimitBadge(speedLimit = speedLimit, size = 58.dp)
+            Box(
+                modifier =
+                    Modifier
+                        .width(1.dp)
+                        .height(48.dp)
+                        .background(dividerColor),
+            )
+            SpeedLimitBadge(speedLimit = speedLimit, size = 56.dp)
         }
     }
 }
