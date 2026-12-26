@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,7 +56,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -65,7 +63,6 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,9 +79,8 @@ import com.butcher.launcher.core.common.celsiusToDisplayTemp
 import com.butcher.launcher.core.common.mpsToDisplaySpeed
 import com.butcher.launcher.core.map.GccRegion
 import com.butcher.launcher.core.map.OfflineMapTileCache
-import com.butcher.launcher.core.music.MusicState
-import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ButcherSettings
+import com.butcher.launcher.core.settings.MusicCardStyle
 import com.butcher.launcher.core.weather.WeatherForecastSummary
 import com.butcher.launcher.core.weather.WeatherSnapshot
 import com.butcher.launcher.ui.drawer.AppDrawerSheet
@@ -116,13 +112,9 @@ import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Moon
 import com.composables.icons.lucide.Music
 import com.composables.icons.lucide.Navigation
-import com.composables.icons.lucide.Pause
 import com.composables.icons.lucide.Phone
-import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RotateCcw
-import com.composables.icons.lucide.SkipBack
-import com.composables.icons.lucide.SkipForward
 import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.Tv
 import com.composables.icons.lucide.X
@@ -134,7 +126,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 
 private const val MAP_CONTROLS_HIDE_MS = 6_000L
 
@@ -300,6 +291,28 @@ internal fun DashboardScreen(
                         onToggleNorthUp = onToggleNorthUp,
                         onZoomIn = onZoomIn,
                         onZoomOut = onZoomOut,
+                    )
+                }
+            }
+
+            val showLeftMusic =
+                state.settings.musicCardStyle == MusicCardStyle.LEFT_VERTICAL_RAIL &&
+                    (!state.music.hasListenerPermission || (state.music.hasActiveSession && musicVisible))
+            AnimatedVisibility(
+                visible = showLeftMusic,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.CenterStart).padding(top = 18.dp, bottom = 24.dp),
+            ) {
+                ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
+                    LeftVerticalMusicCard(
+                        music = state.music,
+                        hazeState = hazeState,
+                        onPlayPause = onMusicPlayPause,
+                        onNext = onMusicNext,
+                        onPrev = onMusicPrev,
+                        onSeek = onMusicSeek,
+                        onOpenMediaAccess = onOpenMediaAccessSettings,
                     )
                 }
             }
@@ -625,41 +638,46 @@ internal fun SplitMediaDockCard(
     onOpenMediaAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val showMusic =
+    val musicActive =
         !state.music.hasListenerPermission || (state.music.hasActiveSession && musicVisible)
-    val showTrip = !showMusic && state.settings.showTripWhenIdle
-    val showTopCard = showMusic || showTrip
+    val showRightMusic =
+        state.settings.musicCardStyle == MusicCardStyle.RIGHT_FULL_BLEED && musicActive
+    val showTrip = !musicActive && state.settings.showTripWhenIdle
+    val showTopCard = showRightMusic || showTrip
     val cardShape = RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
 
     Column(
         modifier = modifier.width(336.dp),
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         AnimatedVisibility(
             visible = showTopCard,
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .butcherGlass(shape = cardShape, hazeState = hazeState)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
+            if (showRightMusic) {
                 ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
-                    if (showMusic) {
-                        ConsoleMusicSection(
-                            music = state.music,
-                            onPlayPause = onMusicPlayPause,
-                            onNext = onMusicNext,
-                            onPrev = onMusicPrev,
-                            onSeek = onMusicSeek,
-                            onOpenMediaAccess = onOpenMediaAccess,
-                        )
-                    } else {
+                    RightFullBleedMusicCard(
+                        music = state.music,
+                        hazeState = hazeState,
+                        onPlayPause = onMusicPlayPause,
+                        onNext = onMusicNext,
+                        onPrev = onMusicPrev,
+                        onSeek = onMusicSeek,
+                        onOpenMediaAccess = onOpenMediaAccess,
+                    )
+                }
+            } else {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .butcherGlass(shape = cardShape, hazeState = hazeState)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    ScaledWidget(scale = state.settings.effectiveScale(state.settings.musicScale)) {
                         ConsoleTripStatsSection(
                             tripStats = state.tripStats,
                             useMph = state.useMph,
@@ -773,196 +791,6 @@ private fun ConsoleTripMetric(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )
-    }
-}
-
-@Composable
-private fun ConsoleMusicSection(
-    music: MusicState,
-    onPlayPause: () -> Unit,
-    onNext: () -> Unit,
-    onPrev: () -> Unit,
-    onSeek: (Long) -> Unit,
-    onOpenMediaAccess: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val themeSpec = LocalButcherThemeSpec.current
-    var nowElapsedMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(music.isPlaying, music.positionUpdateElapsedMs) {
-        nowElapsedMs = SystemClock.elapsedRealtime()
-        while (music.isPlaying) {
-            delay(1_000L)
-            nowElapsedMs = SystemClock.elapsedRealtime()
-        }
-    }
-
-    var scrubFraction by remember(music.title, music.durationMs) { mutableStateOf<Float?>(null) }
-
-    if (!music.hasListenerPermission) {
-        Row(
-            modifier =
-                modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onOpenMediaAccess)
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(
-                imageVector = Lucide.Music,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = stringResource(R.string.music_grant_access),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        return
-    }
-
-    val artworkBitmap = remember(music.artwork) { music.artwork?.asImageBitmap() }
-    val currentPosMs = music.currentPositionMs(nowElapsedMs)
-    val hasDuration = music.durationMs > 0L
-    val liveProgress =
-        if (hasDuration) {
-            (currentPosMs.toFloat() / music.durationMs.toFloat()).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-    val displayProgress = scrubFraction ?: liveProgress
-    val displayPosMs =
-        if (hasDuration && scrubFraction != null) {
-            (displayProgress * music.durationMs).roundToLong()
-        } else {
-            currentPosMs
-        }
-
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (artworkBitmap != null) {
-            Image(
-                bitmap = artworkBitmap,
-                contentDescription = music.title,
-                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(9.dp)),
-            )
-        } else {
-            Box(
-                modifier =
-                    Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Lucide.Music,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f).padding(end = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                ) {
-                    Text(
-                        text = music.title.ifBlank { "Playing" },
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (music.artist.isNotBlank()) {
-                        Text(
-                            text = music.artist,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.66f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onPrev, modifier = Modifier.size(30.dp)) {
-                        Icon(
-                            imageVector = Lucide.SkipBack,
-                            contentDescription = "Previous",
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    IconButton(onClick = onPlayPause, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            imageVector = if (music.isPlaying) Lucide.Pause else Lucide.Play,
-                            contentDescription = if (music.isPlaying) "Pause" else "Play",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    IconButton(onClick = onNext, modifier = Modifier.size(30.dp)) {
-                        Icon(
-                            imageVector = Lucide.SkipForward,
-                            contentDescription = "Next",
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            }
-
-            SlimProgressTrack(
-                progress = displayProgress,
-                activeColor = themeSpec.accent,
-                trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
-                seekEnabled = hasDuration,
-                isScrubbing = scrubFraction != null,
-                onScrubChange = { frac -> scrubFraction = frac },
-                onScrubCommit = { frac ->
-                    scrubFraction = null
-                    if (hasDuration) {
-                        onSeek((frac * music.durationMs).roundToLong())
-                    }
-                },
-                onScrubCancel = { scrubFraction = null },
-                modifier = Modifier.fillMaxWidth().height(12.dp),
-            )
-            val timeSummary =
-                if (hasDuration) {
-                    "${formatSongTime(displayPosMs)} / ${formatSongTime(music.durationMs)}"
-                } else {
-                    "${formatSongTime(displayPosMs)} / LIVE"
-                }
-            Text(
-                text = timeSummary,
-                style =
-                    TextStyle(
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Normal,
-                        fontFeatureSettings = "tnum",
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
-                    ),
-            )
-        }
     }
 }
 

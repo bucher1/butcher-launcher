@@ -769,6 +769,10 @@ private fun ColumnScope.MusicDockTab(
     onToggleHiddenPackage: (String) -> Unit,
     onResetDock: () -> Unit,
 ) {
+    MusicStyleSelectorSection(
+        settings = state.settings,
+        onUpdateSettings = onUpdateSettings,
+    )
     val autoHideSec = state.settings.musicAutoHideSeconds.coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
     Column(
         modifier =

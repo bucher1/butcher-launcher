@@ -54,12 +54,12 @@ import android.graphics.Color as AndroidColor
 
 private val QUICK_GLASS_SWATCHES =
     listOf(
+        Color(0xFF1E2024),
         Color(0xFF2E3136),
         Color(0xFF131417),
         Color(0xFFF4F5F7),
         Color(0xFF1E293B),
         Color(0xFF1E2E28),
-        Color(0xFF2D221A),
     )
 
 @Composable
@@ -110,80 +110,94 @@ internal fun GlassCustomizerSection(
             }
         }
         Text(
-            text = "Switch between Femto greyish frosted glass, deep Obsidian, or pick any custom tint and opacity.",
+            text = "Switch between Butcher Smoked, Femto Frosted, Obsidian, or pick any custom tint and opacity.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            GlassStylePreset.entries.forEach { preset ->
-                val selected = settings.glassStyle == preset
-                val borderColor =
-                    if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                    }
-                val bgColor =
-                    if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
-                    }
-                Column(
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(bgColor)
-                            .border(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = borderColor,
-                                shape = RoundedCornerShape(12.dp),
-                            ).clickable {
-                                onUpdateSettings { current ->
-                                    when (preset) {
-                                        GlassStylePreset.FEMTO_FROSTED -> {
-                                            current.copy(
-                                                glassStyle = preset,
-                                                glassOpacity = 0.22f,
-                                                glassBlurDp = 17f,
-                                                glassBorderAlpha = 0.10f,
-                                                cardCornerRadiusDp = 8f,
-                                            )
-                                        }
-
-                                        GlassStylePreset.OBSIDIAN_DARK -> {
-                                            current.copy(
-                                                glassStyle = preset,
-                                                glassOpacity = 0.78f,
-                                                glassBorderAlpha = 0.11f,
-                                            )
-                                        }
-
-                                        GlassStylePreset.CUSTOM -> {
-                                            current.copy(glassStyle = preset)
-                                        }
-                                    }
-                                }
-                            }.padding(horizontal = 10.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassStylePreset.entries.chunked(2).forEach { rowPresets ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = preset.displayName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = preset.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                    )
+                    rowPresets.forEach { preset ->
+                        val selected = settings.glassStyle == preset
+                        val borderColor =
+                            if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                            }
+                        val bgColor =
+                            if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+                            }
+                        Column(
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(bgColor)
+                                    .border(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = borderColor,
+                                        shape = RoundedCornerShape(12.dp),
+                                    ).clickable {
+                                        onUpdateSettings { current ->
+                                            when (preset) {
+                                                GlassStylePreset.BUTCHER_SMOKED -> {
+                                                    current.copy(
+                                                        glassStyle = preset,
+                                                        glassOpacity = 0.62f,
+                                                        glassBlurDp = 18f,
+                                                        glassBorderAlpha = 0.22f,
+                                                        cardCornerRadiusDp = 12f,
+                                                    )
+                                                }
+
+                                                GlassStylePreset.FEMTO_FROSTED -> {
+                                                    current.copy(
+                                                        glassStyle = preset,
+                                                        glassOpacity = 0.22f,
+                                                        glassBlurDp = 17f,
+                                                        glassBorderAlpha = 0.10f,
+                                                        cardCornerRadiusDp = 8f,
+                                                    )
+                                                }
+
+                                                GlassStylePreset.OBSIDIAN_DARK -> {
+                                                    current.copy(
+                                                        glassStyle = preset,
+                                                        glassOpacity = 0.78f,
+                                                        glassBorderAlpha = 0.11f,
+                                                    )
+                                                }
+
+                                                GlassStylePreset.CUSTOM -> {
+                                                    current.copy(glassStyle = preset)
+                                                }
+                                            }
+                                        }
+                                    }.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = preset.displayName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = preset.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -234,12 +248,27 @@ internal fun GlassCustomizerSection(
 private fun GlassLivePreviewStrip(settings: ButcherSettings) {
     val tint =
         when (settings.glassStyle) {
+            GlassStylePreset.BUTCHER_SMOKED -> Color(0xFF1E2024)
             GlassStylePreset.FEMTO_FROSTED -> Color(0xFF2E3136)
             GlassStylePreset.OBSIDIAN_DARK -> Color(0xFF131417)
             GlassStylePreset.CUSTOM -> Color(settings.customGlassColorArgb)
         }
     val shape = RoundedCornerShape(settings.cardCornerRadiusDp.dp)
     val bAlpha = settings.glassBorderAlpha
+    val borderColors =
+        if (settings.glassStyle == GlassStylePreset.BUTCHER_SMOKED) {
+            listOf(
+                Color.White.copy(alpha = (bAlpha * 1.15f).coerceAtMost(0.55f)),
+                Color.White.copy(alpha = (bAlpha * 0.85f).coerceAtMost(0.40f)),
+                Color.White.copy(alpha = (bAlpha * 0.65f).coerceAtMost(0.32f)),
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = (bAlpha * 1.55f).coerceAtMost(0.65f)),
+                Color.White.copy(alpha = (bAlpha * 0.72f).coerceAtMost(0.35f)),
+                Color.White.copy(alpha = (bAlpha * 0.34f).coerceAtMost(0.22f)),
+            )
+        }
     Box(
         modifier =
             Modifier
@@ -265,15 +294,7 @@ private fun GlassLivePreviewStrip(settings: ButcherSettings) {
                     .background(tint.copy(alpha = settings.glassOpacity.coerceIn(0.22f, 0.95f)), shape)
                     .border(
                         width = 1.15.dp,
-                        brush =
-                            Brush.linearGradient(
-                                colors =
-                                    listOf(
-                                        Color.White.copy(alpha = (bAlpha * 1.55f).coerceAtMost(0.65f)),
-                                        Color.White.copy(alpha = (bAlpha * 0.72f).coerceAtMost(0.35f)),
-                                        Color.White.copy(alpha = (bAlpha * 0.34f).coerceAtMost(0.22f)),
-                                    ),
-                            ),
+                        brush = Brush.linearGradient(colors = borderColors),
                         shape = shape,
                     ),
             contentAlignment = Alignment.Center,

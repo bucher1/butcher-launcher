@@ -40,12 +40,12 @@ internal data class ButcherThemeSpec(
 )
 
 internal data class ButcherGlassConfig(
-    val style: GlassStylePreset = GlassStylePreset.FEMTO_FROSTED,
-    val customColorArgb: Int = 0xFF2E3136.toInt(),
-    val opacity: Float = 0.22f,
-    val blurDp: Float = 17f,
-    val borderAlpha: Float = 0.10f,
-    val cornerRadiusDp: Float = 8f,
+    val style: GlassStylePreset = GlassStylePreset.BUTCHER_SMOKED,
+    val customColorArgb: Int = 0xFF1E2024.toInt(),
+    val opacity: Float = 0.62f,
+    val blurDp: Float = 18f,
+    val borderAlpha: Float = 0.22f,
+    val cornerRadiusDp: Float = 12f,
 )
 
 internal val LocalButcherDarkTheme = staticCompositionLocalOf { true }

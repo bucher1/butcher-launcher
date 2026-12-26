@@ -61,6 +61,7 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_NORTH_UP] = next.northUp
             prefs[KEY_MAP_ZOOM] = safeFloat(next.mapZoom, 17.0f, 12f, 18.5f)
             prefs[KEY_MAP_TILT] = safeFloat(next.mapTiltDeg, 55f, 0f, 60f)
+            prefs[KEY_MUSIC_CARD_STYLE] = next.musicCardStyle.name
             prefs[KEY_MUSIC_AUTO_HIDE] = next.musicAutoHideSeconds > 0
             prefs[KEY_MUSIC_AUTO_HIDE_SECONDS] = next.musicAutoHideSeconds.coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
             prefs[KEY_SHOW_TRIP_WHEN_IDLE] = next.showTripWhenIdle
@@ -82,10 +83,10 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_SCALE_CONTROLS] = safeFloat(next.mapControlsScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
             prefs[KEY_GLASS_STYLE] = next.glassStyle.name
             prefs[KEY_GLASS_CUSTOM_COLOR] = next.customGlassColorArgb
-            prefs[KEY_GLASS_OPACITY] = safeFloat(next.glassOpacity, 0.22f, 0.22f, 0.95f)
-            prefs[KEY_GLASS_BLUR_DP] = safeFloat(next.glassBlurDp, 17f, 0f, 30f)
-            prefs[KEY_GLASS_BORDER_ALPHA] = safeFloat(next.glassBorderAlpha, 0.10f, 0f, 0.45f)
-            prefs[KEY_CARD_CORNER_RADIUS_DP] = safeFloat(next.cardCornerRadiusDp, 8f, 8f, 26f)
+            prefs[KEY_GLASS_OPACITY] = safeFloat(next.glassOpacity, 0.62f, 0.22f, 0.95f)
+            prefs[KEY_GLASS_BLUR_DP] = safeFloat(next.glassBlurDp, 18f, 0f, 30f)
+            prefs[KEY_GLASS_BORDER_ALPHA] = safeFloat(next.glassBorderAlpha, 0.22f, 0f, 0.45f)
+            prefs[KEY_CARD_CORNER_RADIUS_DP] = safeFloat(next.cardCornerRadiusDp, 12f, 8f, 26f)
         }
     }
 
@@ -149,6 +150,7 @@ internal class ButcherSettingsRepository private constructor(
             northUp = prefs[KEY_NORTH_UP] ?: defaults.northUp,
             mapZoom = safeFloat(prefs[KEY_MAP_ZOOM], defaults.mapZoom, 12f, 18.5f),
             mapTiltDeg = safeFloat(prefs[KEY_MAP_TILT], defaults.mapTiltDeg, 0f, 60f),
+            musicCardStyle = enumOrDefault(prefs[KEY_MUSIC_CARD_STYLE], defaults.musicCardStyle),
             musicAutoHideWhenIdle = autoHideSec > 0,
             musicAutoHideSeconds = autoHideSec,
             showTripWhenIdle = prefs[KEY_SHOW_TRIP_WHEN_IDLE] ?: defaults.showTripWhenIdle,
@@ -224,6 +226,7 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_NORTH_UP = booleanPreferencesKey("north_up")
         private val KEY_MAP_ZOOM = floatPreferencesKey("map_zoom")
         private val KEY_MAP_TILT = floatPreferencesKey("map_tilt_deg")
+        private val KEY_MUSIC_CARD_STYLE = stringPreferencesKey("music_card_style")
         private val KEY_MUSIC_AUTO_HIDE = booleanPreferencesKey("music_auto_hide_when_idle")
         private val KEY_MUSIC_AUTO_HIDE_SECONDS = intPreferencesKey("music_auto_hide_seconds")
         private val KEY_SHOW_TRIP_WHEN_IDLE = booleanPreferencesKey("show_trip_when_idle")
