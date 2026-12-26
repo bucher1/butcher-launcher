@@ -54,7 +54,7 @@ import android.graphics.Color as AndroidColor
 
 private val QUICK_GLASS_SWATCHES =
     listOf(
-        Color(0xFF1E2024),
+        Color(0xFF181A1E),
         Color(0xFF2E3136),
         Color(0xFF131417),
         Color(0xFFF4F5F7),
@@ -151,9 +151,9 @@ internal fun GlassCustomizerSection(
                                                 GlassStylePreset.BUTCHER_SMOKED -> {
                                                     current.copy(
                                                         glassStyle = preset,
-                                                        glassOpacity = 0.62f,
+                                                        glassOpacity = 0.74f,
                                                         glassBlurDp = 18f,
-                                                        glassBorderAlpha = 0.22f,
+                                                        glassBorderAlpha = 0.0f,
                                                         cardCornerRadiusDp = 12f,
                                                     )
                                                 }
@@ -248,7 +248,7 @@ internal fun GlassCustomizerSection(
 private fun GlassLivePreviewStrip(settings: ButcherSettings) {
     val tint =
         when (settings.glassStyle) {
-            GlassStylePreset.BUTCHER_SMOKED -> Color(0xFF1E2024)
+            GlassStylePreset.BUTCHER_SMOKED -> Color(0xFF181A1E)
             GlassStylePreset.FEMTO_FROSTED -> Color(0xFF2E3136)
             GlassStylePreset.OBSIDIAN_DARK -> Color(0xFF131417)
             GlassStylePreset.CUSTOM -> Color(settings.customGlassColorArgb)
@@ -292,10 +292,16 @@ private fun GlassLivePreviewStrip(settings: ButcherSettings) {
                     .height(48.dp)
                     .clip(shape)
                     .background(tint.copy(alpha = settings.glassOpacity.coerceIn(0.22f, 0.95f)), shape)
-                    .border(
-                        width = 1.15.dp,
-                        brush = Brush.linearGradient(colors = borderColors),
-                        shape = shape,
+                    .then(
+                        if (bAlpha > 0.005f) {
+                            Modifier.border(
+                                width = 1.dp,
+                                brush = Brush.linearGradient(colors = borderColors),
+                                shape = shape,
+                            )
+                        } else {
+                            Modifier
+                        },
                     ),
             contentAlignment = Alignment.Center,
         ) {

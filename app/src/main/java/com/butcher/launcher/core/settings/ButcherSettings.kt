@@ -14,7 +14,7 @@ internal enum class GlassStylePreset(
     val displayName: String,
     val subtitle: String,
 ) {
-    BUTCHER_SMOKED("Butcher Smoked", "Matte charcoal & crisp edge"),
+    BUTCHER_SMOKED("Butcher Smoked", "Clean matte smoked glass"),
     FEMTO_FROSTED("Femto Frosted", "Greyish translucent glass"),
     OBSIDIAN_DARK("Obsidian", "Deep smoked dark glass"),
     CUSTOM("Custom", "Color wheel & tuning"),
@@ -120,10 +120,10 @@ internal data class ButcherSettings(
     val musicScale: Float = 1.0f,
     val mapControlsScale: Float = 1.0f,
     val glassStyle: GlassStylePreset = GlassStylePreset.BUTCHER_SMOKED,
-    val customGlassColorArgb: Int = 0xFF1E2024.toInt(),
-    val glassOpacity: Float = 0.62f,
+    val customGlassColorArgb: Int = 0xFF181A1E.toInt(),
+    val glassOpacity: Float = 0.74f,
     val glassBlurDp: Float = 18f,
-    val glassBorderAlpha: Float = 0.22f,
+    val glassBorderAlpha: Float = 0.0f,
     val cardCornerRadiusDp: Float = 12f,
 ) {
     fun effectiveScale(elementScale: Float): Float = (overallUiScale * elementScale).coerceIn(0.65f, 1.85f)

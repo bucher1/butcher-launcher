@@ -852,8 +852,8 @@ internal fun SlimProgressTrack(
 
     Canvas(modifier = modifier.then(seekModifier)) {
         val centerY = size.height / 2f
-        val strokePx = 3.dp.toPx()
-        val thumbRadius = (if (isScrubbing) 6.5.dp else 4.5.dp).toPx()
+        val strokePx = 2.5.dp.toPx()
+        val thumbRadius = (if (isScrubbing) 5.5.dp else 3.5.dp).toPx()
         val clamped = progress.coerceIn(0f, 1f)
         val maxEndX = (size.width - thumbRadius).coerceAtLeast(thumbRadius)
         val fillEndX = (size.width * clamped).coerceIn(thumbRadius, maxEndX)
@@ -872,13 +872,11 @@ internal fun SlimProgressTrack(
                 strokeWidth = strokePx,
                 cap = StrokeCap.Round,
             )
-            if (isScrubbing) {
-                drawCircle(
-                    color = activeColor,
-                    radius = thumbRadius,
-                    center = Offset(fillEndX, centerY),
-                )
-            }
+            drawCircle(
+                color = activeColor,
+                radius = thumbRadius,
+                center = Offset(fillEndX, centerY),
+            )
         }
     }
 }

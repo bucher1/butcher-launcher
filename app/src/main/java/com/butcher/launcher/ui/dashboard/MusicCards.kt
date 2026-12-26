@@ -159,13 +159,13 @@ internal fun LeftVerticalMusicCard(
                 bitmap = artworkBitmap,
                 contentDescription = music.title,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(134.dp).clip(RoundedCornerShape(10.dp)),
+                modifier = Modifier.size(120.dp).clip(RoundedCornerShape(10.dp)),
             )
         } else {
             Box(
                 modifier =
                     Modifier
-                        .size(134.dp)
+                        .size(120.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(primaryText.copy(alpha = 0.08f)),
                 contentAlignment = Alignment.Center,
@@ -294,7 +294,8 @@ internal fun RightFullBleedMusicCard(
     Box(
         modifier =
             modifier
-                .size(232.dp)
+                .width(228.dp)
+                .height(236.dp)
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
                 .clip(cardShape),
     ) {
@@ -433,16 +434,18 @@ internal fun RightFullBleedMusicCard(
             }
         }
 
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .border(
-                        width = 1.15.dp,
-                        color = Color.White.copy(alpha = (borderAlpha * 1.10f).coerceAtMost(0.48f)),
-                        shape = cardShape,
-                    ),
-        )
+        if (borderAlpha > 0.005f) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = (borderAlpha * 1.05f).coerceAtMost(0.42f)),
+                            shape = cardShape,
+                        ),
+            )
+        }
     }
 }
 
