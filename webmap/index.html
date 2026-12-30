@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+        />
+        <style>
+            html,
+            body {
+                margin: 0;
+                padding: 0;
+                background: #12151a;
+            }
+            html,
+            body,
+            #map,
+            canvas,
+            *:focus,
+            *:focus-visible {
+                outline: none !important;
+            }
+            /* height:100% resolves to 0 inside an Android WebView (the container
+         measures 0 px tall); fixed/inset fills the WebView viewport reliably
+         for the GL backends, whose libraries measure the element themselves.
+         The Google Maps backend additionally sets explicit pixel width/height
+         from JS (sizeContainer in backends/googlemaps.ts) because Google's
+         inner height:100% containers need a DEFINITE height to resolve
+         against — the explicit size wins over the inset shorthand. */
+            #map {
+                position: fixed;
+                inset: 0;
+            }
+            /* OSM backend only: the page hides MapLibre's own attribution and
+         logo; the OSM tile credit is drawn natively by the host
+         (showsNativeAttribution in MapScheme.kt). The exception is a
+         user-supplied style, whose credits only the style knows: the OSM
+         module then sets `page-attribution` on <body> and adds MapLibre's
+         attribution control, which this rule lets through (the logo stays
+         hidden — MapLibre's licence does not require it). The Google backend
+         keeps its ToS-mandated in-page attribution — its classes never match
+         these selectors. */
+            .maplibregl-ctrl-logo,
+            body:not(.page-attribution) .maplibregl-ctrl-attrib {
+                display: none;
+            }
+            /* The in-page credit replaces a native overlay sized for a car
+         display; MapLibre's default is desktop-sized, so give it the same
+         reading size and a taller tap band. */
+            .page-attribution .maplibregl-ctrl-attrib {
+                font-size: 14px;
+                line-height: 20px;
+                padding: 8px 12px;
+            }
+            /* Self-location vehicle marker pinned at a fixed screen spot, which the
+         backend modules set from the placement in src/style.ts (clear of the
+         side cards, dropped per markerPos). The camera brings the location
+         to it, so the marker stays put and the map slides / rotates beneath
+         it (car-nav style) instead of the marker sliding to catch the eased
+         camera. */
+            #self-marker {
+                position: fixed;
+                left: 50%;
+                top: 50%;
+                transform: translate(-50%, -50%);
+                display: none;
+                will-change: top, transform;
+            }
+            /* Shared marker styling (.self-marker class): applies to the
+         screen-fixed marker AND the geo-anchored clone shown while the
+         camera is detached, so variant and stale-greying stay identical. */
+            .self-marker {
+                pointer-events: none;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+            .self-marker .halo-ring {
+                display: none;
+            }
+            .self-marker .vehicle-icon {
+                display: block;
+                width: 52px;
+                height: 52px;
+                object-fit: contain;
+                position: relative;
+                z-index: 2;
+                pointer-events: none;
+                user-select: none;
+                -webkit-user-drag: none;
+                filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.72))
+                    drop-shadow(0 8px 14px rgba(0, 0, 0, 0.45));
+            }
+            .self-marker .icon-stealth-car {
+                width: 62px;
+                height: 62px;
+            }
+            .self-marker .icon-stealth-car,
+            .self-marker .icon-titanium-delta {
+                display: none;
+            }
+            .self-marker.variant-stealth-car .icon-oem-triangle,
+            .self-marker.variant-stealth-car .icon-titanium-delta {
+                display: none;
+            }
+            .self-marker.variant-stealth-car .icon-stealth-car {
+                display: block;
+            }
+            .self-marker.variant-titanium-delta .icon-oem-triangle,
+            .self-marker.variant-titanium-delta .icon-stealth-car {
+                display: none;
+            }
+            .self-marker.variant-titanium-delta .icon-titanium-delta {
+                display: block;
+            }
+            /* Position lost (a tunnel): grey the marker whatever its variant.
+         The backend modules toggle .stale from the shared staleness ticker
+         (chevron.ts). */
+            .self-marker.custom-color .vehicle-icon {
+                filter: drop-shadow(0 0 7px var(--marker-color))
+                    drop-shadow(0 4px 6px rgba(0, 0, 0, 0.72));
+            }
+            .self-marker.stale .vehicle-icon {
+                filter: grayscale(0.85) opacity(0.75) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.72));
+            }
+            /* Style-swap cross-fade (OSM backend only): a frozen capture of the
+         outgoing style pinned over the map, faded out once the incoming
+         style has rendered. Hidden and inert for the other backends. */
+            #style-fade {
+                position: fixed;
+                inset: 0;
+                z-index: 10;
+                pointer-events: none;
+                display: none;
+                opacity: 0;
+            }
+            #style-fade img {
+                width: 100%;
+                height: 100%;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="map"></div>
+        <div id="style-fade"><img alt="" /></div>
+        <div id="self-marker" class="self-marker variant-stealth-car">
+            <!-- Decorative self-location vehicle marker; the host UI owns the accessible name. -->
+            <span class="halo-ring"></span>
+            <img
+                class="vehicle-icon icon-oem-triangle"
+                src="./icons/oem-triangle.png"
+                alt=""
+                draggable="false"
+            />
+            <img
+                class="vehicle-icon icon-stealth-car"
+                src="./icons/stealth-car.png"
+                alt=""
+                draggable="false"
+            />
+            <img
+                class="vehicle-icon icon-titanium-delta"
+                src="./icons/titanium-delta.png"
+                alt=""
+                draggable="false"
+            />
+        </div>
+        <script type="module" src="/src/main.ts"></script>
+    </body>
+</html>

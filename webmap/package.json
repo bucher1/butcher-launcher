@@ -1,0 +1,26 @@
+{
+  "name": "butcher-webmap",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp fmt && pnpm run check && vp build && node scripts/third-party-notices.mjs",
+    "check": "vp check && tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && vp test run",
+    "test": "vp test run",
+    "lint": "vp lint",
+    "format": "vp fmt"
+  },
+  "dependencies": {
+    "maplibre-gl": "^6.10.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.1",
+    "typescript": "~7.0.2",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "packageManager": "pnpm@12.26.0"
+}
