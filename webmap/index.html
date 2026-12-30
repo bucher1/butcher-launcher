@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+        />
+        <style>
+            html,
+            body {
+                margin: 0;
+                padding: 0;
+                background: #12151a;
+            }
+            html,
+            body,
+            #map,
+            canvas,
+            *:focus,
+            *:focus-visible {
+                outline: none !important;
+            }
+            /* height:100% resolves to 0 inside an Android WebView (the container
+         measures 0 px tall); fixed/inset fills the WebView viewport reliably
+         for the GL backends, whose libraries measure the element themselves.
+         The Google Maps backend additionally sets explicit pixel width/height
+         from JS (sizeContainer in backends/googlemaps.ts) because Google's
+         inner height:100% containers need a DEFINITE height to resolve
+         against — the explicit size wins over the inset shorthand. */
+            #map {
+                position: fixed;
+                inset: 0;
+            }
+            /* OSM backend only: the page hides MapLibre's own attribution and
+         logo; the OSM tile credit is drawn natively by the host
+         (showsNativeAttribution in MapScheme.kt). The exception is a
+         user-supplied style, whose credits only the style knows: the OSM
+         module then sets `page-attribution` on <body> and adds MapLibre's
+         attribution control, which this rule lets through (the logo stays
+         hidden — MapLibre's licence does not require it). The Google backend
+         keeps its ToS-mandated in-page attribution — its classes never match
+         these selectors. */
+            .maplibregl-ctrl-logo,
+            body:not(.page-attribution) .maplibregl-ctrl-attrib {
+                display: none;
+            }
+            /* The in-page credit replaces a native overlay sized for a car
+         display; MapLibre's default is desktop-sized, so give it the same
+         reading size and a taller tap band. */
+            .page-attribution .maplibregl-ctrl-attrib {
+                font-size: 14px;
+                line-height: 20px;
+                padding: 8px 12px;
+            }
+            /* Self-location vehicle marker pinned at a fixed screen spot, which the
+         backend modules set from the placement in src/style.ts (clear of the
+         side cards, dropped per markerPos). The camera brings the location
+         to it, so the marker stays put and the map slides / rotates beneath
+         it (car-nav style) instead of the marker sliding to catch the eased
+         camera. */
+            #self-marker {
+                position: fixed;
+                left: 50%;
+                top: 50%;
+                transform: translate(-50%, -50%);
+                display: none;
+                will-change: top, transform;
+            }
+            /* Shared marker styling (.self-marker class): applies to the
+         screen-fixed marker AND the geo-anchored clone shown while the
+         camera is detached, so variant and stale-greying stay identical. */
+            .self-marker {
+                pointer-events: none;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+            .self-marker .halo-ring {
+                display: none;
+            }
+            .self-marker .slender-chevron {
+                display: block;
+                width: 54px;
+                height: 54px;
+                overflow: visible;
+                position: relative;
+                z-index: 2;
+                pointer-events: none;
+                user-select: none;
+                filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.72))
+                    drop-shadow(0 8px 14px rgba(0, 0, 0, 0.42));
+            }
+            .self-marker .chev-collar {
+                fill: #0f1116;
+                stroke: #0f1116;
+                stroke-width: 3.2;
+                stroke-linejoin: round;
+            }
+            .self-marker .chev-edge-l {
+                fill: var(--chev-edge-l, #8e94a0);
+            }
+            .self-marker .chev-edge-r {
+                fill: var(--chev-edge-r, #646a76);
+            }
+            .self-marker .chev-left {
+                fill: var(--chev-left, #fafafc);
+            }
+            .self-marker .chev-right {
+                fill: var(--chev-right, #d6dae2);
+            }
+            .self-marker .chev-spine {
+                stroke: rgba(255, 255, 255, 0.88);
+                stroke-width: 1.1;
+                stroke-linecap: round;
+            }
+            /* Position lost (a tunnel): grey the marker.
+         The backend modules toggle .stale from the shared staleness ticker
+         (chevron.ts). */
+            .self-marker.stale .slender-chevron {
+                filter: grayscale(0.88) opacity(0.72) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.72));
+            }
+            /* Style-swap cross-fade (OSM backend only): a frozen capture of the
+         outgoing style pinned over the map, faded out once the incoming
+         style has rendered. Hidden and inert for the other backends. */
+            #style-fade {
+                position: fixed;
+                inset: 0;
+                z-index: 10;
+                pointer-events: none;
+                display: none;
+                opacity: 0;
+            }
+            #style-fade img {
+                width: 100%;
+                height: 100%;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="map"></div>
+        <div id="style-fade"><img alt="" /></div>
+        <div id="self-marker" class="self-marker">
+            <!-- Decorative self-location vehicle marker; the host UI owns the accessible name. -->
+            <span class="halo-ring"></span>
+            <svg class="slender-chevron" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+                <!-- Micro-thin obsidian contrast collar for bright highways -->
+                <path class="chev-collar" d="M32 6 L51 54 L32 43.5 L13 54 Z" />
+                <!-- Subtle 3D bottom tail bevel -->
+                <path class="chev-edge-l" d="M14.2 52.8 L32 42.6 L32 45.4 L14.2 55.2 Z" />
+                <path class="chev-edge-r" d="M32 42.6 L49.8 52.8 L49.8 55.2 L32 45.4 Z" />
+                <!-- Sunlit left & gently shaded right aerodynamic facets -->
+                <path class="chev-left" d="M32 7.6 L32 42.6 L14.2 52.8 Z" />
+                <path class="chev-right" d="M32 7.6 L49.8 52.8 L32 42.6 Z" />
+                <!-- Crisp machined center spine highlight -->
+                <line class="chev-spine" x1="32" y1="8.8" x2="32" y2="41.8" />
+            </svg>
+        </div>
+        <script type="module" src="/src/main.ts"></script>
+    </body>
+</html>

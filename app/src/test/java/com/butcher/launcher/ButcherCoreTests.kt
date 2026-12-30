@@ -1,0 +1,422 @@
+package com.butcher.launcher
+
+import com.butcher.launcher.core.apps.AppEntry
+import com.butcher.launcher.core.apps.DockAppSlot
+import com.butcher.launcher.core.apps.resolveFixedSlotApps
+import com.butcher.launcher.core.common.celsiusToDisplayTemp
+import com.butcher.launcher.core.common.kmhToDisplayLimit
+import com.butcher.launcher.core.common.mpsToDisplaySpeed
+import com.butcher.launcher.core.common.parseHttpDateEpochMs
+import com.butcher.launcher.core.common.parseNmeaUtcEpochMs
+import com.butcher.launcher.core.common.resolveEffectiveEpochMs
+import com.butcher.launcher.core.common.shouldAcceptGnssFixTime
+import com.butcher.launcher.core.location.GarageDriftTracker
+import com.butcher.launcher.core.location.SpeedSmoother
+import com.butcher.launcher.core.location.isDegradedStationaryDrift
+import com.butcher.launcher.core.map.BahrainBounds
+import com.butcher.launcher.core.map.SpeedLimitSegment
+import com.butcher.launcher.core.map.boundsAround
+import com.butcher.launcher.core.map.buildSpatialGrid
+import com.butcher.launcher.core.map.defaultSpeedLimitForHighway
+import com.butcher.launcher.core.map.parseMaxSpeedKmh
+import com.butcher.launcher.core.map.parseOverpassSegments
+import com.butcher.launcher.core.map.tilesInBounds
+import com.butcher.launcher.core.music.formatSongTime
+import com.butcher.launcher.core.settings.ButcherSettings
+import com.butcher.launcher.core.settings.HudLayoutStyle
+import com.butcher.launcher.core.settings.SpeedUnitPreference
+import com.butcher.launcher.core.settings.TempUnitPreference
+import com.butcher.launcher.core.settings.ThemePreset
+import com.butcher.launcher.core.settings.WeatherProvider
+import com.butcher.launcher.core.weather.PersistedForecast
+import com.butcher.launcher.core.weather.WeatherForecastEntry
+import com.butcher.launcher.core.weather.applyMetarBias
+import com.butcher.launcher.core.weather.buildForecastSummary
+import com.butcher.launcher.core.weather.parseMetNorwayForecast7d
+import com.butcher.launcher.core.weather.resolveSnapshotFromForecast
+import com.butcher.launcher.ui.dashboard.effectiveSpeedAdaptiveZoom
+import com.butcher.launcher.ui.dashboard.shouldShowFirstLaunchOnboarding
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+import java.util.Locale
+
+class ButcherCoreTests {
+    @Test
+    fun localeDefaultsResolveMetricAndImperialCorrectly() {
+        val defaults = ButcherSettings()
+        assertFalse(defaults.resolveUseMph(Locale.US))
+        assertFalse(defaults.resolveUseFahrenheit(Locale.US))
+        assertEquals(WeatherProvider.LIVE_METAR_OPEN_METEO, defaults.weatherProvider)
+        assertEquals(ThemePreset.OBSIDIAN_STEEL, defaults.themePreset)
+        assertEquals(1, ThemePreset.entries.size)
+        assertEquals(HudLayoutStyle.FLOATING_GLASS, defaults.hudLayout)
+        assertEquals(1, HudLayoutStyle.entries.size)
+        assertEquals(5, defaults.musicAutoHideSeconds)
+        assertFalse(defaults.showTripWhenIdle)
+        assertEquals(0, defaults.overspeedBufferUnits)
+        assertFalse(defaults.allowMeteredDownloads)
+        assertFalse(defaults.onboardingCompleted)
+
+        val imperialUnits =
+            ButcherSettings(
+                speedUnit = SpeedUnitPreference.MPH,
+                tempUnit = TempUnitPreference.FAHRENHEIT,
+            )
+        assertFalse(defaults.resolveUseMph())
+        assertFalse(defaults.resolveUseFahrenheit())
+        assertTrue(imperialUnits.resolveUseMph())
+        assertTrue(imperialUnits.resolveUseFahrenheit())
+    }
+
+    @Test
+    fun unitConversionsAreAccurateAndGuardNonFiniteInputs() {
+        assertEquals(100, mpsToDisplaySpeed(27.7778f, useMph = false))
+        assertEquals(62, mpsToDisplaySpeed(27.7778f, useMph = true))
+        assertEquals(0, mpsToDisplaySpeed(Float.NaN, useMph = false))
+        assertEquals(50, kmhToDisplayLimit(80, useMph = true))
+        assertEquals(80, kmhToDisplayLimit(80, useMph = false))
+        assertEquals(77, celsiusToDisplayTemp(25.0, useFahrenheit = true))
+        assertEquals(25, celsiusToDisplayTemp(25.0, useFahrenheit = false))
+        assertEquals(0, celsiusToDisplayTemp(Double.NaN, useFahrenheit = false))
+    }
+
+    @Test
+    fun songTimeFormattingMatchesExpectedMinutesAndHours() {
+        assertEquals("0:00", formatSongTime(0L))
+        assertEquals("1:42", formatSongTime(102_000L))
+        assertEquals("3:15", formatSongTime(195_000L))
+        assertEquals("1:05:09", formatSongTime(3_909_000L))
+    }
+
+    @Test
+    fun speedSmootherSuppressesStationaryDrift() {
+        val smoother = SpeedSmoother()
+        assertEquals(0f, smoother.update(0.4f), 0.001f)
+        assertEquals(0f, smoother.update(0.9f), 0.001f)
+        val moving = smoother.update(5.0f)
+        assertTrue(moving >= 4.9f)
+        val stopped = smoother.update(0.2f)
+        assertEquals(0f, stopped, 0.001f)
+    }
+
+    @Test
+    fun garageStationaryDriftLockBlocksIndoorJitterAndAllowsNormalDriving() {
+        assertTrue(isDegradedStationaryDrift(accuracyMeters = 24f, speedMps = 1.6f, distanceFromAnchorMeters = 9f))
+        assertFalse(isDegradedStationaryDrift(accuracyMeters = 24f, speedMps = 1.6f, distanceFromAnchorMeters = 20f))
+        assertFalse(isDegradedStationaryDrift(accuracyMeters = 24f, speedMps = 3.0f, distanceFromAnchorMeters = 5f))
+        assertFalse(isDegradedStationaryDrift(accuracyMeters = 8f, speedMps = 1.2f, distanceFromAnchorMeters = 3f))
+    }
+
+    @Test
+    fun overpassMaxspeedParsingAndLongHighwayGridIndexingWork() {
+        assertEquals(80, parseMaxSpeedKmh("80"))
+        assertEquals(100, parseMaxSpeedKmh("100 km/h"))
+        assertEquals(113, parseMaxSpeedKmh("70 mph"))
+        assertNull(parseMaxSpeedKmh("none"))
+        assertNull(parseMaxSpeedKmh(""))
+
+        assertEquals(100, defaultSpeedLimitForHighway("motorway"))
+        assertEquals(50, defaultSpeedLimitForHighway("residential"))
+        assertEquals(30, defaultSpeedLimitForHighway("living_street"))
+        assertNull(defaultSpeedLimitForHighway("footway"))
+
+        val sampleJson =
+            """
+            {
+              "elements": [
+                {
+                  "type": "way",
+                  "tags": { "highway": "primary", "maxspeed": "80" },
+                  "geometry": [
+                    { "lat": 26.2500, "lon": 50.6400 },
+                    { "lat": 26.2510, "lon": 50.6410 }
+                  ]
+                },
+                {
+                  "type": "way",
+                  "tags": { "highway": "residential" },
+                  "geometry": [
+                    { "lat": 26.2520, "lon": 50.6420 },
+                    { "lat": 26.2530, "lon": 50.6430 }
+                  ]
+                }
+              ]
+            }
+            """.trimIndent()
+        val segments = parseOverpassSegments(sampleJson)
+        assertEquals(2, segments.size)
+        assertEquals(80, segments[0].maxSpeedKmh)
+        assertEquals(50, segments[1].maxSpeedKmh)
+
+        val longHighway = SpeedLimitSegment(26.1000, 50.5500, 26.1500, 50.5500, 100)
+        val grid = buildSpatialGrid(listOf(longHighway))
+        assertTrue(grid.size >= 5)
+    }
+
+    @Test
+    fun worldwideBoundsAndTileMathProduceValidTiles() {
+        val bounds = boundsAround(lat = 35.6762, lon = 139.6503, radiusKm = 25.0)
+        assertTrue(bounds.maxLat > bounds.minLat)
+        assertTrue(bounds.maxLon > bounds.minLon)
+        val bahrainTiles = tilesInBounds(BahrainBounds, minZoom = 0, maxZoom = 10)
+        assertTrue(bahrainTiles.isNotEmpty())
+    }
+
+    @Test
+    fun weather7DayOfflineForecastResolvesFutureOfflineSlot() {
+        val baseMs = Instant.parse("2026-12-24T12:00:00Z").toEpochMilli()
+        val sample =
+            """
+            {
+              "properties": {
+                "timeseries": [
+                  {
+                    "time": "2026-12-24T12:00:00Z",
+                    "data": {
+                      "instant": { "details": { "air_temperature": 24.0 } },
+                      "next_1_hours": { "summary": { "symbol_code": "clearsky_day" } }
+                    }
+                  },
+                  {
+                    "time": "2026-12-27T12:00:00Z",
+                    "data": {
+                      "instant": { "details": { "air_temperature": 21.5 } },
+                      "next_6_hours": { "summary": { "symbol_code": "partlycloudy_day" } }
+                    }
+                  }
+                ]
+              }
+            }
+            """.trimIndent()
+        val entries = parseMetNorwayForecast7d(sample, baseMs)
+        assertEquals(2, entries.size)
+        val persisted = PersistedForecast(lat = 26.25, lon = 50.64, fetchedAtEpochMs = baseMs, entries = entries)
+        val day3Ms = Instant.parse("2026-12-27T13:00:00Z").toEpochMilli()
+        val offlineSnap = resolveSnapshotFromForecast(persisted, day3Ms)
+        assertNotNull(offlineSnap)
+        assertEquals(21.5, offlineSnap?.temperatureC ?: 0.0, 0.001)
+        assertEquals("partlycloudy_day", offlineSnap?.symbolCode)
+    }
+
+    @Test
+    fun metarBiasCalibratesNowAndFadesOverSixHours() {
+        val nowMs = Instant.parse("2026-12-25T00:00:00Z").toEpochMilli()
+        val hourMs = 3_600_000L
+        val entries =
+            listOf(
+                WeatherForecastEntry(nowMs, 18.0, "clearsky_night"),
+                WeatherForecastEntry(nowMs + 3 * hourMs, 17.0, "clearsky_night"),
+                WeatherForecastEntry(nowMs + 8 * hourMs, 22.0, "clearsky_day"),
+            )
+        val calibrated = applyMetarBias(entries, metarTempC = 16.0, nowEpochMs = nowMs)
+        assertEquals(16.0, calibrated[0].temperatureC, 0.01)
+        assertEquals(16.0, calibrated[1].temperatureC, 0.01)
+        assertEquals(22.0, calibrated[2].temperatureC, 0.01)
+
+        val summary =
+            buildForecastSummary(
+                PersistedForecast(
+                    lat = 26.25,
+                    lon = 50.64,
+                    fetchedAtEpochMs = nowMs,
+                    stationId = "OBBI",
+                    entries = calibrated,
+                ),
+                nowMs,
+            )
+        assertNotNull(summary)
+        assertEquals("OBBI", summary?.stationId)
+        assertTrue((summary?.hourly?.size ?: 0) >= 3)
+        assertTrue((summary?.daily?.size ?: 0) >= 1)
+    }
+
+    @Test
+    fun speedAdaptiveZoomPullsBackSmoothlyAtHighwaySpeeds() {
+        assertEquals(17.0f, effectiveSpeedAdaptiveZoom(17.0f, 5f, autoZoomEnabled = true), 0.001f)
+        assertEquals(17.0f, effectiveSpeedAdaptiveZoom(17.0f, 33f, autoZoomEnabled = false), 0.001f)
+        assertEquals(16.2f, effectiveSpeedAdaptiveZoom(17.0f, 80f / 3.6f, autoZoomEnabled = true), 0.001f)
+        assertEquals(15.4f, effectiveSpeedAdaptiveZoom(17.0f, 130f / 3.6f, autoZoomEnabled = true), 0.001f)
+    }
+
+    @Test
+    fun fixedDockSlotsRedirectToUserSelectedAppsWhileKeepingSlotIdentity() {
+        val spotify = AppEntry("com.spotify.music", ".Main", "Spotify", null)
+        val ytMusic = AppEntry("com.google.android.apps.youtube.music", ".Main", "YT Music", null)
+        val maps = AppEntry("com.google.android.apps.maps", ".Main", "Maps", null)
+        val waze = AppEntry("com.waze", ".Main", "Waze", null)
+        val chrome = AppEntry("com.android.chrome", ".Main", "Chrome", null)
+        val installed = listOf(spotify, ytMusic, maps, waze, chrome)
+
+        val defaultSlots = resolveFixedSlotApps(installed, ButcherSettings())
+        assertEquals(3, defaultSlots.size)
+        assertEquals(DockAppSlot.MUSIC, defaultSlots[0].slot)
+        assertEquals("com.spotify.music", defaultSlots[0].app.packageName)
+
+        val redirected =
+            resolveFixedSlotApps(
+                installed,
+                ButcherSettings(
+                    dockMusicPackage = "com.google.android.apps.youtube.music",
+                    dockNavPackage = "com.waze",
+                ),
+            )
+        assertEquals(DockAppSlot.MUSIC, redirected[0].slot)
+        assertEquals("com.google.android.apps.youtube.music", redirected[0].app.packageName)
+        assertEquals(DockAppSlot.NAV, redirected[1].slot)
+        assertEquals("com.waze", redirected[1].app.packageName)
+        assertEquals(DockAppSlot.BROWSER, redirected[2].slot)
+        assertEquals("com.android.chrome", redirected[2].app.packageName)
+    }
+
+    @Test
+    fun firstLaunchOnboardingOnlyTriggersOnFreshInstall() {
+        assertTrue(
+            shouldShowFirstLaunchOnboarding(
+                firstLaunchLatchCompleted = false,
+                persistedOnboardingCompleted = false,
+            ),
+        )
+        assertFalse(
+            shouldShowFirstLaunchOnboarding(
+                firstLaunchLatchCompleted = true,
+                persistedOnboardingCompleted = false,
+            ),
+        )
+        assertFalse(
+            shouldShowFirstLaunchOnboarding(
+                firstLaunchLatchCompleted = false,
+                persistedOnboardingCompleted = true,
+            ),
+        )
+        assertFalse(
+            shouldShowFirstLaunchOnboarding(
+                firstLaunchLatchCompleted = true,
+                persistedOnboardingCompleted = true,
+            ),
+        )
+    }
+
+    @Test
+    fun trustedClockOverridesStaleCarlinkitWallTimeAndParsesHttpDate() {
+        val parsed = parseHttpDateEpochMs("Wed, 30 Dec 2026 13:54:00 GMT")
+        assertNotNull(parsed)
+        assertEquals(Instant.parse("2026-12-30T13:54:00Z").toEpochMilli(), parsed)
+        assertNull(parseHttpDateEpochMs("not-a-date"))
+        assertNull(parseHttpDateEpochMs(""))
+
+        val syncedUtc = parsed ?: return
+        val staleWallMs = Instant.parse("2026-12-30T00:09:00Z").toEpochMilli()
+        val effectiveStale =
+            resolveEffectiveEpochMs(
+                systemWallMs = staleWallMs,
+                elapsedRealtimeMs = 70_000L,
+                syncedUtcMs = syncedUtc,
+                syncedElapsedMs = 10_000L,
+            )
+        assertEquals(syncedUtc + 60_000L, effectiveStale)
+
+        val closeWallMs = syncedUtc + 30_000L
+        val effectiveClose =
+            resolveEffectiveEpochMs(
+                systemWallMs = closeWallMs,
+                elapsedRealtimeMs = 20_000L,
+                syncedUtcMs = syncedUtc,
+                syncedElapsedMs = 10_000L,
+            )
+        assertEquals(closeWallMs, effectiveClose)
+
+        // Offline cold boot with persisted floor: never rewind to stale 3:09 AM.
+        val offlineFloor =
+            resolveEffectiveEpochMs(
+                systemWallMs = staleWallMs,
+                elapsedRealtimeMs = 45_000L,
+                syncedUtcMs = 0L,
+                syncedElapsedMs = 0L,
+                persistedFloorUtcMs = syncedUtc,
+            )
+        assertEquals(syncedUtc + 45_000L, offlineFloor)
+
+        // Offline cold boot where OS clock already moved ahead of persisted floor: trust OS clock.
+        val laterWallMs = syncedUtc + 8L * 3_600_000L
+        val offlineLater =
+            resolveEffectiveEpochMs(
+                systemWallMs = laterWallMs,
+                elapsedRealtimeMs = 15_000L,
+                syncedUtcMs = 0L,
+                syncedElapsedMs = 0L,
+                persistedFloorUtcMs = syncedUtc,
+            )
+        assertEquals(laterWallMs, offlineLater)
+    }
+
+    @Test
+    fun garageDriftTrackerRequiresTwoConsecutiveMovesWhenDegraded() {
+        val tracker = GarageDriftTracker()
+
+        // Single 6 km/h (1.67 m/s) or 10 km/h (2.78 m/s) spike at 28 m accuracy stays pinned.
+        assertTrue(tracker.shouldPinStationary(accuracyMeters = 28f, speedMps = 1.67f, distanceFromAnchorMeters = 4f))
+        assertTrue(tracker.shouldPinStationary(accuracyMeters = 28f, speedMps = 0.2f, distanceFromAnchorMeters = 2f))
+        assertTrue(tracker.shouldPinStationary(accuracyMeters = 28f, speedMps = 2.78f, distanceFromAnchorMeters = 6f))
+        // Second consecutive moving fix unlocks immediately.
+        assertFalse(tracker.shouldPinStationary(accuracyMeters = 28f, speedMps = 2.5f, distanceFromAnchorMeters = 10f))
+
+        // High-confidence escape unlocks immediately even while accuracy is still degraded.
+        tracker.reset()
+        assertFalse(tracker.shouldPinStationary(accuracyMeters = 22f, speedMps = 4.2f, distanceFromAnchorMeters = 16f))
+
+        // Reset pins again; clean accuracy <= 18 m unlocks on fix #1.
+        tracker.reset()
+        assertTrue(tracker.shouldPinStationary(accuracyMeters = 26f, speedMps = 1.8f, distanceFromAnchorMeters = 3f))
+        assertFalse(tracker.shouldPinStationary(accuracyMeters = 14f, speedMps = 0.5f, distanceFromAnchorMeters = 1f))
+    }
+
+    @Test
+    fun nmeaUtcParserValidatesChecksumsAndRejectsEchoedStaleFixTime() {
+        fun withChecksum(body: String): String {
+            var xor = 0
+            for (ch in body) xor = xor xor ch.code
+            return "$" + body + "*" + String.format(Locale.US, "%02X", xor and 0xFF)
+        }
+
+        val rmcActive = withChecksum("GNRMC,135400.00,A,2615.3840,N,05038.9160,E,0.0,0.0,301226,,,A")
+        val rmcVoid = withChecksum("GNRMC,135400.00,V,2615.3840,N,05038.9160,E,0.0,0.0,301226,,,N")
+        val zda = withChecksum("GPZDA,135405.00,30,12,2026,00,00")
+
+        val expectedRmc = Instant.parse("2026-12-30T13:54:00Z").toEpochMilli()
+        assertEquals(expectedRmc, parseNmeaUtcEpochMs(rmcActive))
+        assertNull(parseNmeaUtcEpochMs(rmcVoid))
+        assertNull(parseNmeaUtcEpochMs(rmcActive.dropLast(2) + "00"))
+        assertEquals(expectedRmc + 5_000L, parseNmeaUtcEpochMs(zda))
+
+        val staleWallMs = Instant.parse("2026-12-30T00:09:00Z").toEpochMilli()
+        assertFalse(
+            shouldAcceptGnssFixTime(
+                gpsTimeMs = staleWallMs,
+                systemWallMs = staleWallMs,
+                knownTrustedUtcMs = expectedRmc,
+                hasRecentVerifiedSync = false,
+            ),
+        )
+        assertFalse(
+            shouldAcceptGnssFixTime(
+                gpsTimeMs = expectedRmc - 120_000L,
+                systemWallMs = expectedRmc,
+                knownTrustedUtcMs = expectedRmc,
+                hasRecentVerifiedSync = false,
+            ),
+        )
+        assertTrue(
+            shouldAcceptGnssFixTime(
+                gpsTimeMs = expectedRmc + 60_000L,
+                systemWallMs = staleWallMs,
+                knownTrustedUtcMs = expectedRmc,
+                hasRecentVerifiedSync = false,
+            ),
+        )
+    }
+}
