@@ -132,7 +132,6 @@ internal data class ButcherSettings(
     val mapTiltDeg: Float = 55f,
     val musicAutoHideWhenIdle: Boolean = true,
     val musicAutoHideSeconds: Int = 5,
-    val showTripWhenIdle: Boolean = false,
     val showDockPhone: Boolean = false,
     val showDockVoice: Boolean = false,
     val showDockVideo: Boolean = false,

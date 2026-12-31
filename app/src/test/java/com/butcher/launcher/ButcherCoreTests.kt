@@ -27,6 +27,7 @@ import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ButcherSettings
 import com.butcher.launcher.core.settings.HudLayoutStyle
 import com.butcher.launcher.core.settings.SpeedUnitPreference
+import com.butcher.launcher.core.settings.SpeedometerStyle
 import com.butcher.launcher.core.settings.TempUnitPreference
 import com.butcher.launcher.core.settings.ThemePreset
 import com.butcher.launcher.core.settings.WeatherProvider
@@ -62,8 +63,9 @@ class ButcherCoreTests {
         assertEquals(1, ThemePreset.entries.size)
         assertEquals(HudLayoutStyle.FLOATING_GLASS, defaults.hudLayout)
         assertEquals(1, HudLayoutStyle.entries.size)
+        assertEquals(SpeedometerStyle.CLASSIC_STACKED, defaults.speedometerStyle)
+        assertEquals(1, SpeedometerStyle.entries.size)
         assertEquals(5, defaults.musicAutoHideSeconds)
-        assertFalse(defaults.showTripWhenIdle)
         assertEquals(0, defaults.overspeedBufferUnits)
         assertFalse(defaults.allowMeteredDownloads)
         assertFalse(defaults.onboardingCompleted)

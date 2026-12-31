@@ -1366,13 +1366,6 @@ private fun ColumnScope.CockpitUnitsTab(
             checked = settings.showDateWithClock,
             onCheckedChange = { enabled -> onUpdateSettings { it.copy(showDateWithClock = enabled) } },
         )
-        OemHairlineDivider()
-        OemSwitchRow(
-            title = "Show Live Trip Stats",
-            subtitle = "Compact distance, time & avg speed above the speedometer",
-            checked = settings.showTripWhenIdle,
-            onCheckedChange = { enabled -> onUpdateSettings { it.copy(showTripWhenIdle = enabled) } },
-        )
     }
 
     OemSectionHeader(title = "WEATHER")

@@ -344,7 +344,7 @@ internal fun DashboardScreen(
                 !state.music.hasListenerPermission || (state.music.hasActiveSession && musicVisible)
 
             // Left HUD stack: unified top-left time/date/weather, music card tucked lower
-            // above the speedometer, and bottom-left speedometer (+ optional compact trip strip).
+            // above the speedometer, and bottom-left Classic Stacked speedometer.
             Column(
                 modifier = Modifier.align(Alignment.TopStart).fillMaxHeight(),
                 verticalArrangement = Arrangement.SpaceBetween,
@@ -392,10 +392,9 @@ internal fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalAlignment = Alignment.Start,
                 ) {
-                    SpeedometerWithTripStack(
+                    SpeedometerCardHost(
                         state = state,
                         hazeState = hazeState,
-                        alignment = Alignment.Start,
                         onClick = { showTripStats = true },
                     )
                     AnimatedVisibility(
@@ -822,50 +821,21 @@ internal fun CompactTopStatusPill(
 }
 
 @Composable
-private fun SpeedometerWithTripStack(
+private fun SpeedometerCardHost(
     state: DashboardUiState,
     hazeState: HazeState,
-    alignment: Alignment.Horizontal,
     onClick: () -> Unit,
 ) {
     ScaledWidget(scale = state.settings.effectiveScale(state.settings.speedometerScale)) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalAlignment = alignment,
-        ) {
-            AnimatedVisibility(
-                visible = state.settings.showTripWhenIdle,
-                enter = fadeIn(),
-                exit = fadeOut(),
-            ) {
-                val tripShape =
-                    RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
-                val tripWidth = if (state.speedLimitDisplay != null) 196.dp else 184.dp
-                Box(
-                    modifier =
-                        Modifier
-                            .width(tripWidth)
-                            .butcherGlass(shape = tripShape, hazeState = hazeState)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ConsoleTripStatsSection(
-                        tripStats = state.tripStats,
-                        useMph = state.useMph,
-                        onClick = onClick,
-                    )
-                }
-            }
-            ClassicStackedSpeedometerCard(
-                speedFloat = state.displaySpeedFloat,
-                speedInt = state.displaySpeed,
-                useMph = state.useMph,
-                speedLimit = state.speedLimitDisplay,
-                overspeedBufferUnits = state.settings.overspeedBufferUnits,
-                hazeState = hazeState,
-                onClick = onClick,
-            )
-        }
+        ClassicStackedSpeedometerCard(
+            speedFloat = state.displaySpeedFloat,
+            speedInt = state.displaySpeed,
+            useMph = state.useMph,
+            speedLimit = state.speedLimitDisplay,
+            overspeedBufferUnits = state.settings.overspeedBufferUnits,
+            hazeState = hazeState,
+            onClick = onClick,
+        )
     }
 }
 
@@ -1027,86 +997,6 @@ internal fun SplitMediaDockCard(
                 withGlassContainer = false,
             )
         }
-    }
-}
-
-@Composable
-private fun ConsoleTripStatsSection(
-    tripStats: TripStats,
-    useMph: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var nowElapsed by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(tripStats.startedAtElapsedMs) {
-        while (true) {
-            nowElapsed = SystemClock.elapsedRealtime()
-            delay(5_000L)
-        }
-    }
-    val elapsedMs = (nowElapsed - tripStats.startedAtElapsedMs).coerceAtLeast(0L)
-    val elapsedSec = elapsedMs / 1_000.0
-    val distanceText =
-        if (useMph) {
-            String.format(Locale.US, "%.1f mi", tripStats.distanceMeters / 1609.344)
-        } else {
-            String.format(Locale.US, "%.1f km", tripStats.distanceMeters / 1000.0)
-        }
-    val totalMin = (elapsedMs / 60_000L).coerceAtLeast(0L)
-    val timeText =
-        if (totalMin >= 60L) {
-            "${totalMin / 60L}h ${totalMin % 60L}m"
-        } else {
-            "${totalMin}m"
-        }
-    val avgMps = if (elapsedSec >= 5.0) (tripStats.distanceMeters / elapsedSec).toFloat() else 0f
-    val avgDisplay = mpsToDisplaySpeed(avgMps, useMph)
-    val speedUnit = if (useMph) "mph" else "km/h"
-
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        ConsoleTripMetric(value = distanceText, label = "DISTANCE")
-        ConsoleTripMetric(value = timeText, label = "TIME")
-        ConsoleTripMetric(value = "$avgDisplay $speedUnit", label = "AVG")
-    }
-}
-
-@Composable
-private fun ConsoleTripMetric(
-    value: String,
-    label: String,
-) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(1.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = value,
-            style =
-                TextStyle(
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFeatureSettings = "tnum",
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
-                ),
-            maxLines = 1,
-        )
-        Text(
-            text = label,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.7.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
-            maxLines = 1,
-        )
     }
 }
 
