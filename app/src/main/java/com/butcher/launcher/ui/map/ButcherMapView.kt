@@ -51,6 +51,7 @@ import com.butcher.launcher.core.map.OfflineMapTileCache
 import com.butcher.launcher.core.settings.MapStylePreset
 import com.butcher.launcher.ui.theme.LocalButcherThemeSpec
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val TAG = "ButcherMapView"
 private const val APPASSETS_HOST = "appassets.androidplatform.net"
@@ -120,6 +121,7 @@ internal fun ButcherMapView(
     onBearingChange: (Float) -> Unit = {},
     bottomSafeFraction: Float = BOTTOM_SAFE_FRACTION,
     leftSafeFraction: Float = 0f,
+    speedMps: Float = 0f,
     mapStylePreset: MapStylePreset = MapStylePreset.BUTCHER_DEFAULT,
     colorOverrides: MapColorOverrides = MapColorOverrides(),
     clockSyncNonce: Int = 0,
@@ -183,7 +185,7 @@ internal fun ButcherMapView(
     val baseAccentWater =
         when (mapStylePreset) {
             MapStylePreset.BUTCHER_DEFAULT -> mapPalette.accentWater
-            MapStylePreset.FEMTO_OPENMAP -> "#29437A"
+            MapStylePreset.FEMTO_OPENMAP -> "#162A47"
             MapStylePreset.OLED_STEALTH -> "#0C0D0F"
         }
     val baseAccentLand =
@@ -238,9 +240,12 @@ internal fun ButcherMapView(
     val styleKey =
         "${themeSpec.preset.name}:${mapStylePreset.name}:$styleUrl:" +
             "$customBg:$customWater:$customRoadMajor:$customRoadMinor:$customBuilding"
+    val cursorSpeedFactor =
+        (((speedMps * 3.6f - 30f) / 90f).coerceIn(0f, 1f) * 20f).roundToInt() / 20f
     val currentMarkerColor by rememberUpdatedState(markerColor)
     val currentBottomSafe by rememberUpdatedState(bottomSafeFraction)
     val currentLeftSafe by rememberUpdatedState(leftSafeFraction)
+    val currentCursorSpeedFactor by rememberUpdatedState(cursorSpeedFactor)
     var appliedStyleKey by remember { mutableStateOf("") }
     var initialLoadedStyleUrl by remember { mutableStateOf("") }
     val allowedTileHosts =
@@ -261,7 +266,11 @@ internal fun ButcherMapView(
                         val pushResume =
                             Runnable {
                                 if (webViewRef !== view) return@Runnable
-                                view.evaluateJavascript("window.onHostResume && window.onHostResume()", null)
+                                view.evaluateJavascript(
+                                    "window.onHostResume && window.onHostResume();" +
+                                        "window.setCursorSpeed && window.setCursorSpeed($currentCursorSpeedFactor)",
+                                    null,
+                                )
                                 val fix = currentLocation
                                 if (pageLoaded && fix != null) {
                                     val bearing = if (fix.hasBearing()) fix.bearing else 0f
@@ -364,6 +373,15 @@ internal fun ButcherMapView(
         if (!pageLoaded) return@LaunchedEffect
         view.evaluateJavascript(
             "window.setNorthUp && window.setNorthUp(${camera.northUp})",
+            null,
+        )
+    }
+
+    LaunchedEffect(pageLoaded, cursorSpeedFactor, webViewRef) {
+        val view = webViewRef ?: return@LaunchedEffect
+        if (!pageLoaded) return@LaunchedEffect
+        view.evaluateJavascript(
+            "window.setCursorSpeed && window.setCursorSpeed($cursorSpeedFactor)",
             null,
         )
     }
@@ -489,19 +507,21 @@ internal fun ButcherMapView(
                 },
             )
         }
+        val horizonHeightDp = (140f + (camera.tiltDeg.coerceIn(0f, 60f) / 60f) * 64f).dp
         Box(
             modifier =
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(160.dp)
+                    .height(horizonHeightDp)
                     .background(
                         Brush.verticalGradient(
                             colors =
                                 listOf(
-                                    Color(bgColorInt).copy(alpha = 0.92f),
-                                    Color(bgColorInt).copy(alpha = 0.58f),
-                                    Color(bgColorInt).copy(alpha = 0.20f),
+                                    Color(bgColorInt).copy(alpha = 0.96f),
+                                    Color(bgColorInt).copy(alpha = 0.70f),
+                                    Color(bgColorInt).copy(alpha = 0.30f),
+                                    Color(bgColorInt).copy(alpha = 0.08f),
                                     Color.Transparent,
                                 ),
                         ),

@@ -21,6 +21,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 private const val CACHE_DIR_NAME = "offline_tile_cache"
 private const val AUTO_UPDATE_INTERVAL_HOURS = 24L
 private val AUTO_UPDATE_INTERVAL_MS = TimeUnit.HOURS.toMillis(AUTO_UPDATE_INTERVAL_HOURS)
+internal const val MAX_HOTSPOT_AUTO_UPDATE_MB = 500
+
+internal fun isWithinHotspotAutoUpdateBudget(
+    estimatedMb: Int,
+    maxAutoDownloadMb: Int?,
+): Boolean = maxAutoDownloadMb == null || estimatedMb <= maxAutoDownloadMb
 
 internal enum class MapCacheTarget {
     BAHRAIN,
@@ -210,10 +216,12 @@ internal class OfflineMapCacheManager private constructor(
         tileHost: String,
         allowHeavyDownloads: Boolean = true,
         force: Boolean = false,
+        bypassCooldown: Boolean = false,
+        maxAutoDownloadMb: Int? = null,
     ) {
         val normalizedHost = tileHost.trimEnd('/')
         if (normalizedHost.isBlank()) return
-        if (!allowHeavyDownloads && !force) return
+        if (!allowHeavyDownloads && !force && maxAutoDownloadMb == null) return
         if (activeJob?.isActive == true) return
 
         val pending = interruptedPrefetch
@@ -233,6 +241,7 @@ internal class OfflineMapCacheManager private constructor(
                     val now = TrustedClock.nowEpochMs()
                     val recentlyChecked =
                         !force &&
+                            !bypassCooldown &&
                             meta.tileHost == normalizedHost &&
                             meta.lastCheckedEpochMs > 0L &&
                             now - meta.lastCheckedEpochMs < AUTO_UPDATE_INTERVAL_MS
@@ -263,13 +272,18 @@ internal class OfflineMapCacheManager private constructor(
                         return@launch
                     }
 
-                    mutableState.update { it.copy(autoUpdating = true) }
-                    var committedTemplate: String? = null
-                    var allRegionsSucceeded = true
                     val regionsToRefresh =
                         GccRegion.entries.filter {
                             it.id in meta.cachedRegions || (it == GccRegion.BAHRAIN && meta.bahrainCached)
                         }
+                    val totalEstimatedMb = regionsToRefresh.sumOf { it.estimatedMb }
+                    if (!force && !isWithinHotspotAutoUpdateBudget(totalEstimatedMb, maxAutoDownloadMb)) {
+                        return@launch
+                    }
+
+                    mutableState.update { it.copy(autoUpdating = true) }
+                    var committedTemplate: String? = null
+                    var allRegionsSucceeded = true
                     for (region in regionsToRefresh) {
                         val (_, template) =
                             cache.prefetchBounds(

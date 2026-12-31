@@ -26,6 +26,7 @@ import com.butcher.launcher.core.location.LocationRepository
 import com.butcher.launcher.core.location.SpeedSmoother
 import com.butcher.launcher.core.location.isLiveGnssFix
 import com.butcher.launcher.core.map.GccRegion
+import com.butcher.launcher.core.map.MAX_HOTSPOT_AUTO_UPDATE_MB
 import com.butcher.launcher.core.map.OfflineMapCacheManager
 import com.butcher.launcher.core.map.OfflineMapCacheState
 import com.butcher.launcher.core.music.MusicSessionRepository
@@ -64,11 +65,30 @@ private const val LIVE_GPS_LOSS_TIMEOUT_MS = 12_000L
 private const val SAVE_LOCATION_DELTA_DEG = 0.0005
 private const val MIN_TRIP_STEP_METERS = 1.5f
 private const val MAX_TRIP_STEP_METERS = 500f
+internal const val AUTO_ZOOM_HOLD_IN_MS = 2_500L
+internal const val TRIP_AUTO_RESET_IDLE_MS = 15L * 60L * 1_000L
+internal const val PARK_SUMMARY_IDLE_MS = 45_000L
+internal const val PARK_SUMMARY_MIN_DISTANCE_M = 500.0
+internal const val PARK_SUMMARY_MIN_DURATION_MS = 60_000L
+private const val TRIP_MOVING_THRESHOLD_MPS = 1.4f
 
 internal data class TripStats(
     val distanceMeters: Double = 0.0,
     val startedAtElapsedMs: Long = 0L,
     val maxSpeedMps: Float = 0f,
+)
+
+internal data class CompletedTripSummary(
+    val distanceMeters: Double,
+    val durationMs: Long,
+    val avgSpeedMps: Float,
+    val maxSpeedMps: Float,
+    val completedAtElapsedMs: Long,
+)
+
+internal data class AutoSyncStatus(
+    val syncedAtEpochMs: Long = 0L,
+    val viaWifi: Boolean = false,
 )
 
 internal data class DashboardUiState(
@@ -85,12 +105,15 @@ internal data class DashboardUiState(
     val weatherForecast: WeatherForecastSummary? = null,
     val isWeatherRefreshing: Boolean = false,
     val tripStats: TripStats = TripStats(),
+    val parkTripSummary: CompletedTripSummary? = null,
     val music: MusicState = MusicState(),
     val installedApps: List<AppEntry> = emptyList(),
     val dockItems: List<DockItem> = emptyList(),
     val cacheState: OfflineMapCacheState = OfflineMapCacheState(),
     val online: Boolean = true,
     val metered: Boolean = false,
+    val isUnmeteredWifi: Boolean = false,
+    val lastAutoSync: AutoSyncStatus = AutoSyncStatus(),
     val nowEpochMs: Long = TrustedClock.nowEpochMs(),
     val hasLiveGpsFix: Boolean = false,
     val clockSyncNonce: Int = 0,
@@ -118,12 +141,22 @@ private data class AppsDockBundle(
     val customOrder: List<String>,
 )
 
+private data class TripUiBundle(
+    val stats: TripStats,
+    val parkSummary: CompletedTripSummary?,
+)
+
+private data class ClockSyncPair(
+    val clockSyncNonce: Int,
+    val lastAutoSync: AutoSyncStatus,
+)
+
 private data class StatusClockBundle(
     val net: NetworkStatus,
     val nowMs: Long,
     val hasLocPerm: Boolean,
     val isDefaultHome: Boolean,
-    val clockSyncNonce: Int,
+    val syncPair: ClockSyncPair,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -150,6 +183,8 @@ internal class HomeViewModel(
     private val isWeatherRefreshingState = MutableStateFlow(false)
     private val speedTelemetryState = MutableStateFlow(SpeedTelemetry())
     private val tripStatsState = MutableStateFlow(TripStats(startedAtElapsedMs = SystemClock.elapsedRealtime()))
+    private val parkTripSummaryState = MutableStateFlow<CompletedTripSummary?>(null)
+    private val tripSessionTracker = TripSessionTracker()
     private val networkState = MutableStateFlow(connectivity.statusNow())
     private val latestSettingsState = MutableStateFlow(ButcherSettings())
     private val hasLocationPermissionState = MutableStateFlow(locationRepo.hasLocationPermission())
@@ -167,7 +202,9 @@ internal class HomeViewModel(
     private var lastTripFix: Location? = null
 
     private val weatherRefreshInFlight = AtomicBoolean(false)
+    private val lastObservedUnmeteredWifi = AtomicBoolean(false)
     private val clockSyncNonceState = MutableStateFlow(0)
+    private val lastAutoSyncState = MutableStateFlow(AutoSyncStatus())
 
     private val systemClockBroadcasts: Flow<Unit> =
         callbackFlow {
@@ -238,10 +275,11 @@ internal class HomeViewModel(
                     val net = networkState.value
                     if (isForeground.value && net.online) {
                         speedTelemetryState.value.location?.let { fix ->
+                            val allowWifiRate = net.isUnmeteredWifi || latestSettingsState.value.allowMeteredDownloads
                             triggerWeatherRefresh(
                                 lat = fix.latitude,
                                 lon = fix.longitude,
-                                allowHeavy = !net.metered || latestSettingsState.value.allowMeteredDownloads,
+                                allowHeavy = allowWifiRate,
                                 nowMs = now,
                             )
                         }
@@ -305,7 +343,12 @@ internal class HomeViewModel(
                 .flatMapLatest { active -> if (active) connectivity.statusFlow() else emptyFlow() }
                 .collect { net ->
                     networkState.value = net
+                    if (!net.isUnmeteredWifi) {
+                        lastObservedUnmeteredWifi.set(false)
+                    }
                     if (net.online) {
+                        val enteredUnmeteredWifi =
+                            net.isUnmeteredWifi && lastObservedUnmeteredWifi.compareAndSet(false, true)
                         viewModelScope.launch {
                             // Sync fallback UTC time immediately (tiny HEAD probe) so RTC-less boxes show real time
                             // even before GPS locks.
@@ -314,23 +357,33 @@ internal class HomeViewModel(
                         viewModelScope.launch {
                             // Let the first UI frame and WebView settle before firing background network jobs.
                             delay(2_500L)
-                            if (!isForeground.value || !networkState.value.online) return@launch
-                            val allowHeavy = !net.metered || latestSettingsState.value.allowMeteredDownloads
-                            if (allowHeavy) {
-                                mapCacheManager.autoUpdateIfNeeded(
-                                    tileHost = BuildConfig.MAP_TILE_HOST,
-                                    allowHeavyDownloads = true,
-                                )
-                            }
+                            val currentNet = networkState.value
+                            if (!isForeground.value || !currentNet.online) return@launch
+                            val stillUnmeteredWifi = enteredUnmeteredWifi && currentNet.isUnmeteredWifi
+                            val unlimitedAllowed =
+                                currentNet.isUnmeteredWifi || latestSettingsState.value.allowMeteredDownloads
+                            val maxDownloadMb = if (unlimitedAllowed) null else MAX_HOTSPOT_AUTO_UPDATE_MB
+                            mapCacheManager.autoUpdateIfNeeded(
+                                tileHost = BuildConfig.MAP_TILE_HOST,
+                                allowHeavyDownloads = unlimitedAllowed,
+                                bypassCooldown = stillUnmeteredWifi,
+                                maxAutoDownloadMb = maxDownloadMb,
+                            )
                             speedTelemetryState.value.location?.let { fix ->
-                                if (allowHeavy) {
-                                    mapCacheManager.ensureSpeedLimitsAroundOnce(fix.latitude, fix.longitude)
-                                }
+                                mapCacheManager.ensureSpeedLimitsAroundOnce(fix.latitude, fix.longitude)
                                 triggerWeatherRefresh(
                                     lat = fix.latitude,
                                     lon = fix.longitude,
-                                    allowHeavy = allowHeavy,
+                                    allowHeavy = unlimitedAllowed,
+                                    force = stillUnmeteredWifi,
                                 )
+                            }
+                            if (stillUnmeteredWifi || lastAutoSyncState.value.syncedAtEpochMs == 0L) {
+                                lastAutoSyncState.value =
+                                    AutoSyncStatus(
+                                        syncedAtEpochMs = TrustedClock.nowEpochMs(),
+                                        viaWifi = currentNet.isUnmeteredWifi,
+                                    )
                             }
                         }
                     }
@@ -395,7 +448,7 @@ internal class HomeViewModel(
                                 )
                             SpeedLookupResult(fix, smoothed, limit, freshSpeed)
                         }
-                    updateTripStats(fix, smoothedMps)
+                    updateTripStats(fix, smoothedMps, nowElapsed)
                     if (displayFix.provider == LocationManager.GPS_PROVIDER) {
                         TrustedClock.recordGnssTime(
                             gpsTimeMs = displayFix.time,
@@ -423,14 +476,13 @@ internal class HomeViewModel(
                     persistLastLocationIfMoved(displayFix)
                     val net = networkState.value
                     if (net.online) {
-                        val allowHeavy = !net.metered || latestSettingsState.value.allowMeteredDownloads
-                        if (allowHeavy) {
-                            mapCacheManager.ensureSpeedLimitsAroundOnce(fix.latitude, fix.longitude)
-                        }
+                        val unlimitedAllowed =
+                            net.isUnmeteredWifi || latestSettingsState.value.allowMeteredDownloads
+                        mapCacheManager.ensureSpeedLimitsAroundOnce(fix.latitude, fix.longitude)
                         triggerWeatherRefresh(
                             lat = fix.latitude,
                             lon = fix.longitude,
-                            allowHeavy = allowHeavy,
+                            allowHeavy = unlimitedAllowed,
                         )
                     }
                 }
@@ -469,6 +521,7 @@ internal class HomeViewModel(
                                 liveGpsFixElapsedMs = if (gpsLost) 0L else current.liveGpsFixElapsedMs,
                             )
                     }
+                    evaluateParkedTripSummary(nowElapsed)
                 }
         }
     }
@@ -516,6 +569,7 @@ internal class HomeViewModel(
     private fun updateTripStats(
         fix: Location,
         smoothedMps: Float,
+        nowElapsedMs: Long,
     ) {
         val prev = lastTripFix
         var addedMeters = 0.0
@@ -529,14 +583,48 @@ internal class HomeViewModel(
         if (liveAndAccurate) {
             lastTripFix = fix
         }
-        val current = tripStatsState.value
-        val nextMax = if (smoothedMps > current.maxSpeedMps) smoothedMps else current.maxSpeedMps
-        if (addedMeters > 0.0 || nextMax != current.maxSpeedMps) {
-            tripStatsState.value =
-                current.copy(
-                    distanceMeters = current.distanceMeters + addedMeters,
+        val transition =
+            tripSessionTracker.onSample(
+                speedMps = smoothedMps,
+                nowElapsedMs = nowElapsedMs,
+                currentStats = tripStatsState.value,
+            )
+        val base =
+            if (transition.autoResetTrip) {
+                parkTripSummaryState.value = null
+                TripStats(startedAtElapsedMs = nowElapsedMs)
+            } else {
+                tripStatsState.value
+            }
+        val nextMax = if (smoothedMps > base.maxSpeedMps) smoothedMps else base.maxSpeedMps
+        val updated =
+            if (transition.autoResetTrip || addedMeters > 0.0 || nextMax != base.maxSpeedMps) {
+                base.copy(
+                    distanceMeters = base.distanceMeters + addedMeters,
                     maxSpeedMps = nextMax,
                 )
+            } else {
+                base
+            }
+        if (updated != tripStatsState.value) {
+            tripStatsState.value = updated
+        }
+        transition.completedSummary?.let { summary ->
+            parkTripSummaryState.value = summary
+        }
+    }
+
+    private fun evaluateParkedTripSummary(nowElapsedMs: Long) {
+        val currentSpeed = speedTelemetryState.value.smoothedMps
+        if (currentSpeed >= TRIP_MOVING_THRESHOLD_MPS) return
+        val transition =
+            tripSessionTracker.onSample(
+                speedMps = currentSpeed,
+                nowElapsedMs = nowElapsedMs,
+                currentStats = tripStatsState.value,
+            )
+        transition.completedSummary?.let { summary ->
+            parkTripSummaryState.value = summary
         }
     }
 
@@ -568,15 +656,31 @@ internal class HomeViewModel(
             WeatherUiBundle(weather, forecast, refreshing)
         }
 
+    private val tripUiFlow =
+        combine(
+            tripStatsState,
+            parkTripSummaryState,
+        ) { stats, parkSummary ->
+            TripUiBundle(stats, parkSummary)
+        }
+
+    private val clockSyncPairFlow =
+        combine(
+            clockSyncNonceState,
+            lastAutoSyncState,
+        ) { nonce, autoSync ->
+            ClockSyncPair(nonce, autoSync)
+        }
+
     private val coreTelemetryFlow =
         combine(
             settingsRepo.settingsFlow,
             speedTelemetryState,
             weatherUiFlow,
-            tripStatsState,
+            tripUiFlow,
             showFirstLaunchOnboardingState,
-        ) { settings, speedTelemetry, weatherUi, trip, showOnboarding ->
-            CoreBundle(settings, speedTelemetry, weatherUi, trip, showOnboarding)
+        ) { settings, speedTelemetry, weatherUi, tripUi, showOnboarding ->
+            CoreBundle(settings, speedTelemetry, weatherUi, tripUi, showOnboarding)
         }
 
     private val statusClockFlow =
@@ -585,9 +689,9 @@ internal class HomeViewModel(
             clockTickFlow,
             hasLocationPermissionState,
             isDefaultHomeLauncherState,
-            clockSyncNonceState,
-        ) { net, nowMs, hasLocPerm, isDefaultHome, clockSyncNonce ->
-            StatusClockBundle(net, nowMs, hasLocPerm, isDefaultHome, clockSyncNonce)
+            clockSyncPairFlow,
+        ) { net, nowMs, hasLocPerm, isDefaultHome, syncPair ->
+            StatusClockBundle(net, nowMs, hasLocPerm, isDefaultHome, syncPair)
         }
 
     private val appsBundleFlow =
@@ -629,16 +733,19 @@ internal class HomeViewModel(
                 weather = core.weatherUi.weather,
                 weatherForecast = core.weatherUi.forecast,
                 isWeatherRefreshing = core.weatherUi.isRefreshing,
-                tripStats = core.tripStats,
+                tripStats = core.tripUi.stats,
+                parkTripSummary = core.tripUi.parkSummary,
                 music = music,
                 installedApps = appsBundle.installed,
                 dockItems = resolvedDockItems,
                 cacheState = cacheState,
                 online = status.net.online,
                 metered = status.net.metered,
+                isUnmeteredWifi = status.net.isUnmeteredWifi,
+                lastAutoSync = status.syncPair.lastAutoSync,
                 nowEpochMs = status.nowMs,
                 hasLiveGpsFix = speedData.hasLiveGpsFix,
-                clockSyncNonce = status.clockSyncNonce,
+                clockSyncNonce = status.syncPair.clockSyncNonce,
                 showFirstLaunchOnboarding = core.showFirstLaunchOnboarding,
             )
         }.stateIn(
@@ -740,7 +847,13 @@ internal class HomeViewModel(
 
     fun resetTrip() {
         lastTripFix = null
+        parkTripSummaryState.value = null
+        tripSessionTracker.reset()
         tripStatsState.value = TripStats(startedAtElapsedMs = SystemClock.elapsedRealtime())
+    }
+
+    fun dismissParkTripSummary() {
+        parkTripSummaryState.value = null
     }
 
     fun resetAllSettings() {
@@ -828,6 +941,11 @@ internal class HomeViewModel(
                 force = true,
             )
         }
+        lastAutoSyncState.value =
+            AutoSyncStatus(
+                syncedAtEpochMs = TrustedClock.nowEpochMs(),
+                viaWifi = net.isUnmeteredWifi,
+            )
     }
 
     fun cancelMapCache() {
@@ -881,7 +999,7 @@ private data class CoreBundle(
     val settings: ButcherSettings,
     val speedTelemetry: SpeedTelemetry,
     val weatherUi: WeatherUiBundle,
-    val tripStats: TripStats,
+    val tripUi: TripUiBundle,
     val showFirstLaunchOnboarding: Boolean,
 )
 
@@ -905,4 +1023,146 @@ internal fun effectiveSpeedAdaptiveZoom(
     val progress = ((speedKmh - 40f) / 80f).coerceIn(0f, 1f)
     val rawZoom = (clampedBase - progress * 1.6f).coerceIn(12f, 18.5f)
     return (rawZoom * 10f).roundToInt() / 10f
+}
+
+/**
+ * Gently eases high 3D pitch (e.g. 55° -> 46°) at highway speeds (95–135 km/h) for clearer
+ * long-range visibility without losing the 3D cockpit perspective.
+ */
+internal fun effectiveHighwayPitchDeg(
+    baseTiltDeg: Float,
+    speedMps: Float,
+    adaptiveEnabled: Boolean,
+): Float {
+    val clampedBase = (if (baseTiltDeg.isFinite()) baseTiltDeg else 55f).coerceIn(0f, 60f)
+    if (!adaptiveEnabled || !speedMps.isFinite() || speedMps <= 0f || clampedBase < 48f) {
+        return clampedBase
+    }
+    val speedKmh = speedMps * 3.6f
+    val progress = ((speedKmh - 95f) / 40f).coerceIn(0f, 1f)
+    val rawTilt = (clampedBase - progress * 9f).coerceAtLeast(44f)
+    return (rawTilt * 2f).roundToInt() / 2f
+}
+
+/**
+ * Asymmetric anti-"breathing" filter for speed-adaptive zoom: zooms out promptly on acceleration
+ * for forward look-ahead, but holds for [holdInMs] before zooming back in on brief braking.
+ */
+internal class SpeedAdaptiveZoomController(
+    private val holdInMs: Long = AUTO_ZOOM_HOLD_IN_MS,
+) {
+    private var currentZoom: Float = Float.NaN
+    private var zoomInHoldStartMs: Long = 0L
+
+    fun update(
+        targetZoom: Float,
+        nowElapsedMs: Long,
+    ): Float {
+        if (currentZoom.isNaN()) {
+            currentZoom = targetZoom
+            zoomInHoldStartMs = 0L
+            return currentZoom
+        }
+        return when {
+            targetZoom < currentZoom -> {
+                currentZoom = targetZoom
+                zoomInHoldStartMs = 0L
+                currentZoom
+            }
+
+            targetZoom > currentZoom -> {
+                if (zoomInHoldStartMs == 0L) {
+                    zoomInHoldStartMs = nowElapsedMs
+                    currentZoom
+                } else if (nowElapsedMs - zoomInHoldStartMs >= holdInMs) {
+                    currentZoom = targetZoom
+                    zoomInHoldStartMs = 0L
+                    currentZoom
+                } else {
+                    currentZoom
+                }
+            }
+
+            else -> {
+                zoomInHoldStartMs = 0L
+                currentZoom
+            }
+        }
+    }
+
+    fun remainingHoldMs(nowElapsedMs: Long): Long {
+        if (zoomInHoldStartMs == 0L) return 0L
+        return (holdInMs - (nowElapsedMs - zoomInHoldStartMs)).coerceAtLeast(0L)
+    }
+
+    fun reset(zoom: Float) {
+        currentZoom = zoom
+        zoomInHoldStartMs = 0L
+    }
+}
+
+internal data class TripTransition(
+    val autoResetTrip: Boolean = false,
+    val completedSummary: CompletedTripSummary? = null,
+)
+
+/**
+ * Detects fresh drives after [autoResetIdleMs] parked (15 min default) and emits a one-shot
+ * parked trip summary after [parkSummaryIdleMs] stationary once a meaningful drive completes.
+ */
+internal class TripSessionTracker(
+    private val autoResetIdleMs: Long = TRIP_AUTO_RESET_IDLE_MS,
+    private val parkSummaryIdleMs: Long = PARK_SUMMARY_IDLE_MS,
+    private val minDistanceMeters: Double = PARK_SUMMARY_MIN_DISTANCE_M,
+    private val minDurationMs: Long = PARK_SUMMARY_MIN_DURATION_MS,
+) {
+    private var lastMovingElapsedMs: Long = 0L
+    private var driveStartedElapsedMs: Long = 0L
+    private var summaryEmittedForDrive: Boolean = false
+
+    fun onSample(
+        speedMps: Float,
+        nowElapsedMs: Long,
+        currentStats: TripStats,
+    ): TripTransition {
+        val moving = speedMps.isFinite() && speedMps >= TRIP_MOVING_THRESHOLD_MPS
+        if (moving) {
+            val wasLongIdle = lastMovingElapsedMs > 0L && nowElapsedMs - lastMovingElapsedMs >= autoResetIdleMs
+            if (wasLongIdle || driveStartedElapsedMs == 0L) {
+                driveStartedElapsedMs = nowElapsedMs
+            }
+            lastMovingElapsedMs = nowElapsedMs
+            summaryEmittedForDrive = false
+            return TripTransition(autoResetTrip = wasLongIdle)
+        }
+        if (lastMovingElapsedMs == 0L || summaryEmittedForDrive) {
+            return TripTransition()
+        }
+        if (nowElapsedMs - lastMovingElapsedMs < parkSummaryIdleMs) {
+            return TripTransition()
+        }
+        val startMs = if (driveStartedElapsedMs > 0L) driveStartedElapsedMs else currentStats.startedAtElapsedMs
+        val durationMs = (lastMovingElapsedMs - startMs).coerceAtLeast(0L)
+        if (currentStats.distanceMeters < minDistanceMeters || durationMs < minDurationMs) {
+            return TripTransition()
+        }
+        summaryEmittedForDrive = true
+        val avgMps = (currentStats.distanceMeters / (durationMs / 1_000.0)).toFloat().coerceAtLeast(0f)
+        return TripTransition(
+            completedSummary =
+                CompletedTripSummary(
+                    distanceMeters = currentStats.distanceMeters,
+                    durationMs = durationMs,
+                    avgSpeedMps = avgMps,
+                    maxSpeedMps = currentStats.maxSpeedMps,
+                    completedAtElapsedMs = nowElapsedMs,
+                ),
+        )
+    }
+
+    fun reset() {
+        lastMovingElapsedMs = 0L
+        driveStartedElapsedMs = 0L
+        summaryEmittedForDrive = false
+    }
 }

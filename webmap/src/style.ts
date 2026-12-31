@@ -314,6 +314,7 @@ export function injectFeatures(
     delete nextStyle.sources[ROUTE_SOURCE_ID];
     delete nextStyle.sources[ROUTE_ALTERNATIVES_SOURCE_ID];
     delete nextStyle.light;
+    delete nextStyle.sky;
     // Only strip terrain if WE injected it (terrainSource present), so a base
     // style that ever ships its own terrain is left intact.
     if (nextStyle.sources[TERRAIN_SOURCE_ID]) {
@@ -325,14 +326,25 @@ export function injectFeatures(
     // their base widths, so the motorway/major/minor hierarchy survives.
     const accent = features.accent;
     if (accent) {
+        if (accent.background) {
+            nextStyle.sky = {
+                "sky-color": accent.background,
+                "sky-horizon-blend": 0.45,
+                "horizon-color": accent.background,
+                "horizon-fog-blend": 0.72,
+                "fog-color": accent.background,
+                "fog-ground-blend": 0.65,
+            };
+        }
         for (const l of nextStyle.layers) {
             const sourceLayer = sourceLayerOf(l);
             const roadClass = roadClassOrNull(l);
             if (l.type === "background" && accent.background)
                 setPaint(l, "background-color", accent.background);
-            else if (l.type === "fill" && sourceLayer === "water" && accent.water)
+            else if (l.type === "fill" && sourceLayer === "water" && accent.water) {
                 setPaint(l, "fill-color", accent.water);
-            else if (l.type === "line" && sourceLayer === "waterway" && accent.water)
+                setPaint(l, "fill-outline-color", scaleHexColor(accent.water, 1.0, 0.24));
+            } else if (l.type === "line" && sourceLayer === "waterway" && accent.water)
                 setPaint(l, "line-color", accent.water);
             else if (
                 l.type === "fill" &&

@@ -38,7 +38,7 @@ internal enum class SpeedometerStyle(
     val displayName: String,
     val subtitle: String,
 ) {
-    COMPACT_INLINE("Compact Inline", "Low-profile single-row speed & unit with speed-limit sign beside it"),
+    CLASSIC_STACKED("Classic Stacked", "Large speed readout stacked above unit with speed-limit sign beside it"),
 }
 
 internal enum class VehicleIconStyle(
@@ -164,7 +164,7 @@ internal data class ButcherSettings(
     val cardCornerRadiusDp: Float = 12f,
     val mapStylePreset: MapStylePreset = MapStylePreset.FEMTO_OPENMAP,
     val hudBarStyle: HudBarStyle = HudBarStyle.UNIFIED_BAR,
-    val speedometerStyle: SpeedometerStyle = SpeedometerStyle.COMPACT_INLINE,
+    val speedometerStyle: SpeedometerStyle = SpeedometerStyle.CLASSIC_STACKED,
     val vehicleIconStyle: VehicleIconStyle = VehicleIconStyle.SLENDER_CHEVRON,
     val statusBarStyle: StatusBarStyle = StatusBarStyle.FLOATING_STACK,
     val statusFontStyle: StatusFontStyle = StatusFontStyle.BUTCHER_DEFAULT,

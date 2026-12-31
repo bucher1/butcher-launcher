@@ -14,10 +14,12 @@ import com.butcher.launcher.core.location.GarageDriftTracker
 import com.butcher.launcher.core.location.SpeedSmoother
 import com.butcher.launcher.core.location.isDegradedStationaryDrift
 import com.butcher.launcher.core.map.BahrainBounds
+import com.butcher.launcher.core.map.MAX_HOTSPOT_AUTO_UPDATE_MB
 import com.butcher.launcher.core.map.SpeedLimitSegment
 import com.butcher.launcher.core.map.boundsAround
 import com.butcher.launcher.core.map.buildSpatialGrid
 import com.butcher.launcher.core.map.defaultSpeedLimitForHighway
+import com.butcher.launcher.core.map.isWithinHotspotAutoUpdateBudget
 import com.butcher.launcher.core.map.parseMaxSpeedKmh
 import com.butcher.launcher.core.map.parseOverpassSegments
 import com.butcher.launcher.core.map.tilesInBounds
@@ -34,6 +36,10 @@ import com.butcher.launcher.core.weather.applyMetarBias
 import com.butcher.launcher.core.weather.buildForecastSummary
 import com.butcher.launcher.core.weather.parseMetNorwayForecast7d
 import com.butcher.launcher.core.weather.resolveSnapshotFromForecast
+import com.butcher.launcher.ui.dashboard.SpeedAdaptiveZoomController
+import com.butcher.launcher.ui.dashboard.TripSessionTracker
+import com.butcher.launcher.ui.dashboard.TripStats
+import com.butcher.launcher.ui.dashboard.effectiveHighwayPitchDeg
 import com.butcher.launcher.ui.dashboard.effectiveSpeedAdaptiveZoom
 import com.butcher.launcher.ui.dashboard.shouldShowFirstLaunchOnboarding
 import org.junit.Assert.assertEquals
@@ -100,6 +106,9 @@ class ButcherCoreTests {
         assertEquals(0f, smoother.update(0.9f), 0.001f)
         val moving = smoother.update(5.0f)
         assertTrue(moving >= 4.9f)
+        // Single-fix GNSS jump spike is capped and smoothed instead of leaping straight to 25 m/s.
+        val spiked = smoother.update(25.0f)
+        assertTrue(spiked > moving && spiked < 10.0f)
         val stopped = smoother.update(0.2f)
         assertEquals(0f, stopped, 0.001f)
     }
@@ -418,5 +427,52 @@ class ButcherCoreTests {
                 hasRecentVerifiedSync = false,
             ),
         )
+    }
+
+    @Test
+    fun antiBreathingZoomHoldsBeforeZoomingInAndHighwayPitchEasesAtSpeed() {
+        val controller = SpeedAdaptiveZoomController(holdInMs = 2_500L)
+        assertEquals(17.0f, controller.update(17.0f, 0L), 0.001f)
+        // Zooming out on acceleration happens immediately.
+        assertEquals(15.6f, controller.update(15.6f, 1_000L), 0.001f)
+        // Brief braking holds zoom out until 2.5s elapse.
+        assertEquals(15.6f, controller.update(17.0f, 2_000L), 0.001f)
+        assertEquals(15.6f, controller.update(17.0f, 4_000L), 0.001f)
+        assertEquals(17.0f, controller.update(17.0f, 4_500L), 0.001f)
+
+        // Highway pitch eases 55° -> 46° over 95–135 km/h.
+        assertEquals(55.0f, effectiveHighwayPitchDeg(55f, 80f / 3.6f, adaptiveEnabled = true), 0.001f)
+        assertEquals(50.5f, effectiveHighwayPitchDeg(55f, 115f / 3.6f, adaptiveEnabled = true), 0.001f)
+        assertEquals(46.0f, effectiveHighwayPitchDeg(55f, 140f / 3.6f, adaptiveEnabled = true), 0.001f)
+        assertEquals(35.0f, effectiveHighwayPitchDeg(35f, 140f / 3.6f, adaptiveEnabled = true), 0.001f)
+    }
+
+    @Test
+    fun tripSessionTrackerEmitsParkSummaryAndResetsAfterLongIdle() {
+        val tracker = TripSessionTracker()
+        val start = 10_000L
+        var stats = TripStats(startedAtElapsedMs = start)
+        // Drive for 2 minutes covering 2.4 km.
+        assertFalse(tracker.onSample(18f, start, stats).autoResetTrip)
+        stats = stats.copy(distanceMeters = 2_400.0, maxSpeedMps = 25f)
+        assertNull(tracker.onSample(18f, start + 120_000L, stats).completedSummary)
+        // Stopped for 30s — not parked long enough yet.
+        assertNull(tracker.onSample(0f, start + 150_000L, stats).completedSummary)
+        // Stopped for 45s — emits one-shot summary.
+        val parked = tracker.onSample(0f, start + 165_000L, stats)
+        val summary = requireNotNull(parked.completedSummary)
+        assertEquals(2_400.0, summary.distanceMeters, 0.1)
+        // Does not emit twice for the same stop.
+        assertNull(tracker.onSample(0f, start + 180_000L, stats).completedSummary)
+        // Resuming after 15+ minutes parked triggers auto-reset for a fresh trip.
+        assertTrue(tracker.onSample(10f, start + 120_000L + 16L * 60_000L, stats).autoResetTrip)
+    }
+
+    @Test
+    fun hotspotAutoUpdateBudgetRespects500MbCap() {
+        assertTrue(isWithinHotspotAutoUpdateBudget(estimatedMb = 25, maxAutoDownloadMb = MAX_HOTSPOT_AUTO_UPDATE_MB))
+        assertTrue(isWithinHotspotAutoUpdateBudget(estimatedMb = 500, maxAutoDownloadMb = MAX_HOTSPOT_AUTO_UPDATE_MB))
+        assertFalse(isWithinHotspotAutoUpdateBudget(estimatedMb = 501, maxAutoDownloadMb = MAX_HOTSPOT_AUTO_UPDATE_MB))
+        assertTrue(isWithinHotspotAutoUpdateBudget(estimatedMb = 900, maxAutoDownloadMb = null))
     }
 }

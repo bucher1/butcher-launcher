@@ -46,7 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,6 +63,7 @@ import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.X
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -79,11 +79,7 @@ internal fun AppDrawerSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val sheetState =
-        rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-        )
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     var query by remember { mutableStateOf("") }
     var actionTarget by remember { mutableStateOf<AppEntry?>(null) }
 
@@ -349,7 +345,10 @@ private fun AppGridItem(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = app.label.take(1).uppercase(LocalLocale.current.platformLocale),
+                        text =
+                            app.label
+                                .take(1)
+                                .uppercase(androidx.compose.ui.platform.LocalLocale.current.platformLocale),
                         style = MaterialTheme.typography.titleLarge,
                     )
                 }

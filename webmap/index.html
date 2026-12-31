@@ -88,8 +88,18 @@
                 z-index: 2;
                 pointer-events: none;
                 user-select: none;
-                filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.72))
-                    drop-shadow(0 8px 14px rgba(0, 0, 0, 0.42));
+                transform: scale(var(--cursor-scale, 1));
+                transition:
+                    transform 280ms ease-out,
+                    filter 280ms ease-out;
+                filter: drop-shadow(
+                        0 var(--cursor-shadow-y, 4px) var(--cursor-shadow-blur, 6px)
+                            rgba(0, 0, 0, 0.72)
+                    )
+                    drop-shadow(
+                        0 var(--cursor-shadow-deep-y, 8px) var(--cursor-shadow-deep-blur, 14px)
+                            rgba(0, 0, 0, 0.42)
+                    );
             }
             .self-marker .chev-collar {
                 fill: #0f1116;

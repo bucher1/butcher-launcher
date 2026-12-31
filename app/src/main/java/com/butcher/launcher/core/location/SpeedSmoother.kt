@@ -3,11 +3,15 @@ package com.butcher.launcher.core.location
 private const val STOP_ENTER_MPS = 0.95f
 private const val STOP_EXIT_MPS = 1.05f
 private const val MAX_PLAUSIBLE_MPS = 115f
+private const val ACCEL_ALPHA = 0.52f
+private const val DECEL_ALPHA = 0.65f
+private const val MAX_STEP_DELTA_MPS = 5.5f
 
 /**
- * 1:1 Google Maps style GNSS speed handler:
- * - Passes hardware Doppler speed straight through per fix with zero EMA drag or cruise deadband.
- * - Clamps stationary GPS noise cleanly to 0 below ~3.4 km/h (0.95 m/s) and unlocks above ~3.8 km/h.
+ * GNSS speed handler tuned for Carlinkit head units:
+ * - Clamps stationary GPS noise cleanly to 0 below ~3.4 km/h (0.95 m/s) and unlocks at ~3.8 km/h.
+ * - Caps single-fix velocity spikes and applies light asymmetric EMA so numbers roll cleanly
+ *   without skipping whole blocks on noisy fixes or feeling sluggish on braking.
  */
 internal class SpeedSmoother {
     private var currentMps: Float = 0f
@@ -19,18 +23,20 @@ internal class SpeedSmoother {
         if (stopped) {
             if (raw >= STOP_EXIT_MPS) {
                 stopped = false
-                currentMps = raw
+                currentMps = raw.coerceAtMost(MAX_STEP_DELTA_MPS)
             } else {
                 currentMps = 0f
             }
-        } else {
-            if (raw <= STOP_ENTER_MPS) {
-                stopped = true
-                currentMps = 0f
-            } else {
-                currentMps = raw
-            }
+            return currentMps
         }
+        if (raw <= STOP_ENTER_MPS) {
+            stopped = true
+            currentMps = 0f
+            return currentMps
+        }
+        val cappedTarget = raw.coerceIn(currentMps - MAX_STEP_DELTA_MPS, currentMps + MAX_STEP_DELTA_MPS)
+        val alpha = if (cappedTarget >= currentMps) ACCEL_ALPHA else DECEL_ALPHA
+        currentMps += alpha * (cappedTarget - currentMps)
         return currentMps
     }
 

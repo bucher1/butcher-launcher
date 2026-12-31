@@ -384,7 +384,8 @@ internal class LocationRepository private constructor(
                     lastValidBearingDeg = fix.bearing
                 }
                 val needsStripSpeed = fix.provider == LocationManager.NETWORK_PROVIDER && fix.hasSpeed()
-                val carriedBearing = if (!fix.hasBearing() || !movingFastEnough) stableBearing else null
+                val carriedBearing =
+                    if (!fix.hasBearing() || !movingFastEnough) stableBearing else null
                 if (needsStripSpeed || carriedBearing != null) {
                     Location(fix).apply {
                         if (needsStripSpeed) removeSpeed()

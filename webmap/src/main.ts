@@ -15,12 +15,14 @@ import {
     installPendingStubs,
     startFrameSampler,
 } from "./bridge";
+import { setChevronSpeedFactor } from "./chevron";
 import { initFailureDetail } from "./load-outcome";
 
 const backend = resolveBackend(window.location.search);
 const reporter = createReporter(backend);
 installGlobalErrorHooks(reporter);
 const pending = installPendingStubs();
+window.setCursorSpeed = setChevronSpeedFactor;
 
 const loadBackend = async (): Promise<void> => {
     const mod = await import("./backends/osm");

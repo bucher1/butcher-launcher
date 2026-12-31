@@ -24,7 +24,7 @@ jobs:
         run: |
           CODE=$((100 + ${{ github.run_number }}))
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
-          echo "name=1.0.0" >> "$GITHUB_OUTPUT"
+          echo "name=1.1.0" >> "$GITHUB_OUTPUT"
       - name: Assemble Debug APK (fixed keystore)
         env:
           VERSION_CODE: ${{ steps.ver.outputs.code }}

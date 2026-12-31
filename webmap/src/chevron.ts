@@ -59,6 +59,24 @@ function toggleMarkerClass(
     classList.toggle?.(className, enabled);
 }
 
+const lastSpeedFactor = { value: -1 };
+
+// Subtly lifts the Slender Chevron's shadow and scale (+6%) at highway speeds
+// (speedFactor 0..1 mapped from 30..120 km/h) for a clean sense of motion.
+export function setChevronSpeedFactor(speedFactor: number): void {
+    const clamped = Number.isFinite(speedFactor) ? Math.max(0, Math.min(1, speedFactor)) : 0;
+    const quantized = Math.round(clamped * 20) / 20;
+    if (quantized === lastSpeedFactor.value) return;
+    lastSpeedFactor.value = quantized;
+    const el = document.getElementById("self-marker");
+    if (!el) return;
+    el.style.setProperty("--cursor-scale", (1 + 0.06 * quantized).toFixed(3));
+    el.style.setProperty("--cursor-shadow-y", `${(4 + 3 * quantized).toFixed(1)}px`);
+    el.style.setProperty("--cursor-shadow-blur", `${(6 + 3 * quantized).toFixed(1)}px`);
+    el.style.setProperty("--cursor-shadow-deep-y", `${(8 + 5 * quantized).toFixed(1)}px`);
+    el.style.setProperty("--cursor-shadow-deep-blur", `${(14 + 5 * quantized).toFixed(1)}px`);
+}
+
 export function setChevronColor(chevron: ChevronHandles, color: string): void {
     if (!color || writtenChevronColors.get(chevron.el) === color) return;
     writtenChevronColors.set(chevron.el, color);

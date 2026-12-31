@@ -83,6 +83,7 @@ declare global {
         refreshTiles?: () => void;
         setFollow: (follow: boolean) => void;
         setNorthUp: (enabled: boolean) => void;
+        setCursorSpeed?: (speedFactor: number) => void;
     }
 }
 

@@ -18,6 +18,7 @@ private const val RECONNECT_DEBOUNCE_MS = 2_000L
 internal data class NetworkStatus(
     val online: Boolean,
     val metered: Boolean,
+    val isUnmeteredWifi: Boolean = online && !metered,
 )
 
 internal class ConnectivityMonitor(
@@ -26,16 +27,25 @@ internal class ConnectivityMonitor(
     private val cm: ConnectivityManager? = context.applicationContext.getSystemService()
 
     fun statusNow(): NetworkStatus {
-        val manager = cm ?: return NetworkStatus(online = false, metered = false)
-        val active = manager.activeNetwork ?: return NetworkStatus(online = false, metered = false)
-        val caps = manager.getNetworkCapabilities(active) ?: return NetworkStatus(online = false, metered = false)
+        val manager = cm ?: return NetworkStatus(online = false, metered = false, isUnmeteredWifi = false)
+        val active =
+            manager.activeNetwork
+                ?: return NetworkStatus(online = false, metered = false, isUnmeteredWifi = false)
+        val caps =
+            manager.getNetworkCapabilities(active)
+                ?: return NetworkStatus(online = false, metered = false, isUnmeteredWifi = false)
         val online =
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                 caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         val metered =
             !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
                 manager.isActiveNetworkMetered
-        return NetworkStatus(online = online, metered = metered)
+        val hasWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        return NetworkStatus(
+            online = online,
+            metered = metered,
+            isUnmeteredWifi = online && hasWifi && !metered,
+        )
     }
 
     fun isOnlineNow(): Boolean = statusNow().online

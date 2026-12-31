@@ -23,7 +23,7 @@ import { chevronHandles } from "../chevron";
 import { createFollowEngine } from "../follow-camera";
 import { createNoTileWatchdog, createStyleLoadWatchdog, initFailureDetail } from "../load-outcome";
 import { requestStatusOf } from "../request-status";
-import { extractRoadSegments, isDrivableRoadLayerId, snapPointToRoads } from "../road-snap";
+import { createRoadSnapper, extractRoadSegments, isDrivableRoadLayerId } from "../road-snap";
 import type { RouteAlternatives, RouteLine } from "../route";
 import {
     type AccentColors,
@@ -212,7 +212,7 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
         // applyStyle, fade on the first loaded render.
         const applyStyleWithFade = createStyleFade(liveMap, log, applyStyle);
 
-        const snapState = { prevRoadBearingDeg: null as number | null };
+        const roadSnapper = createRoadSnapper();
         function snapToRenderedRoad(
             lat: number,
             lon: number,
@@ -234,18 +234,8 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
                 { layers: roadLayers },
             );
             const segments = extractRoadSegments(features);
-            const snapped = snapPointToRoads(
-                lat,
-                lon,
-                headingDeg,
-                segments,
-                snapState.prevRoadBearingDeg,
-            );
-            if (!snapped) {
-                snapState.prevRoadBearingDeg = null;
-                return null;
-            }
-            snapState.prevRoadBearingDeg = snapped.roadBearingDeg;
+            const snapped = roadSnapper.snap(lat, lon, headingDeg, segments);
+            if (!snapped) return null;
             return { lat: snapped.lat, lon: snapped.lon };
         }
 

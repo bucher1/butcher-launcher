@@ -1,10 +1,12 @@
 package com.butcher.launcher.ui.dashboard
 
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -12,6 +14,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -79,6 +83,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -144,6 +149,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val MAP_CONTROLS_HIDE_MS = 6_000L
+private const val PARK_SUMMARY_DISPLAY_MS = 5_500L
 
 @Composable
 internal fun DashboardScreen(
@@ -161,6 +167,7 @@ internal fun DashboardScreen(
     onOpenHomeLauncherSettings: () -> Unit,
     onCompleteOnboarding: () -> Unit,
     onResetTrip: () -> Unit,
+    onDismissParkTripSummary: () -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
     onLaunchDockShortcut: (DockShortcutKind) -> Unit,
     onMusicPlayPause: () -> Unit,
@@ -188,9 +195,13 @@ internal fun DashboardScreen(
     var mapTouchNonce by remember { mutableIntStateOf(0) }
     var showMapControls by remember { mutableStateOf(false) }
     var manualZoomOffset by remember { mutableFloatStateOf(0f) }
+    val zoomController = remember { SpeedAdaptiveZoomController() }
+    var heldAutoZoom by remember { mutableFloatStateOf(state.settings.mapZoom) }
 
     LaunchedEffect(state.settings.mapZoom) {
         manualZoomOffset = 0f
+        zoomController.reset(state.settings.mapZoom)
+        heldAutoZoom = state.settings.mapZoom
     }
 
     LaunchedEffect(mapTouchNonce, isFollowing) {
@@ -204,22 +215,52 @@ internal fun DashboardScreen(
     }
 
     val targetBaseZoom = (state.settings.mapZoom + manualZoomOffset).coerceIn(12f, 18.5f)
-    val effectiveZoom =
+    val autoZoomActive = state.settings.autoZoomBySpeed && isFollowing && manualZoomOffset == 0f
+    val rawTargetZoom =
         effectiveSpeedAdaptiveZoom(
             baseZoom = targetBaseZoom,
             speedMps = state.speedMps,
-            autoZoomEnabled = state.settings.autoZoomBySpeed && isFollowing && manualZoomOffset == 0f,
+            autoZoomEnabled = autoZoomActive,
+        )
+    LaunchedEffect(rawTargetZoom, autoZoomActive, recenterNonce) {
+        if (!autoZoomActive) {
+            zoomController.reset(rawTargetZoom)
+            heldAutoZoom = rawTargetZoom
+            return@LaunchedEffect
+        }
+        val now = SystemClock.elapsedRealtime()
+        heldAutoZoom = zoomController.update(rawTargetZoom, now)
+        val waitMs = zoomController.remainingHoldMs(now)
+        if (waitMs > 0L) {
+            delay(waitMs)
+            heldAutoZoom = zoomController.update(rawTargetZoom, SystemClock.elapsedRealtime())
+        }
+    }
+    val effectiveZoom = if (autoZoomActive) heldAutoZoom else rawTargetZoom
+    val effectiveTiltDeg =
+        effectiveHighwayPitchDeg(
+            baseTiltDeg = state.settings.mapTiltDeg,
+            speedMps = state.speedMps,
+            adaptiveEnabled = state.settings.autoZoomBySpeed && isFollowing,
         )
     val camera =
         MapCameraParams(
             zoom = effectiveZoom,
-            tiltDeg = state.settings.mapTiltDeg,
+            tiltDeg = effectiveTiltDeg,
             northUp = state.settings.northUp,
             show3dBuildings = state.settings.show3dBuildings,
         )
 
     val onRecenter: () -> Unit = {
         manualZoomOffset = 0f
+        val recenterZoom =
+            effectiveSpeedAdaptiveZoom(
+                baseZoom = state.settings.mapZoom,
+                speedMps = state.speedMps,
+                autoZoomEnabled = state.settings.autoZoomBySpeed,
+            )
+        zoomController.reset(recenterZoom)
+        heldAutoZoom = recenterZoom
         isFollowing = true
         recenterNonce++
     }
@@ -256,6 +297,7 @@ internal fun DashboardScreen(
             onBearingChange = { bearing -> mapBearingDeg = bearing },
             bottomSafeFraction = mapBottomSafe,
             leftSafeFraction = mapLeftSafe,
+            speedMps = state.speedMps,
             mapStylePreset = state.settings.mapStylePreset,
             colorOverrides =
                 MapColorOverrides(
@@ -396,6 +438,33 @@ internal fun DashboardScreen(
                 }
             }
 
+            val parkSummary = state.parkTripSummary
+            val latestOnDismissParkTripSummary by rememberUpdatedState(onDismissParkTripSummary)
+            LaunchedEffect(parkSummary?.completedAtElapsedMs) {
+                if (parkSummary != null) {
+                    delay(PARK_SUMMARY_DISPLAY_MS)
+                    latestOnDismissParkTripSummary()
+                }
+            }
+            AnimatedVisibility(
+                visible = parkSummary != null,
+                enter = fadeIn() + slideInVertically { -it / 2 },
+                exit = fadeOut() + slideOutVertically { -it / 2 },
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+            ) {
+                parkSummary?.let { summary ->
+                    ParkTripSummaryPill(
+                        summary = summary,
+                        useMph = state.useMph,
+                        hazeState = hazeState,
+                        onClick = {
+                            onDismissParkTripSummary()
+                            showTripStats = true
+                        },
+                    )
+                }
+            }
+
             Box(modifier = Modifier.align(Alignment.BottomEnd)) {
                 SplitMediaDockCard(
                     state = state,
@@ -519,13 +588,39 @@ internal fun BorderlessTopStatus(
             blurRadius = 6f,
         )
 
+    val density = LocalDensity.current
+    val firstClockChar = clock.timeDigits
+        .firstOrNull()
+        ?.toString()
+        .orEmpty()
+    val clockLeftBearingPx =
+        remember(firstClockChar, isFemtoFont, density) {
+            if (firstClockChar.isEmpty()) {
+                0
+            } else {
+                val paint =
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        textSize = with(density) { 42.sp.toPx() }
+                        typeface =
+                            Typeface.create(
+                                Typeface.SANS_SERIF,
+                                if (isFemtoFont) 300 else 700,
+                                false,
+                            )
+                    }
+                val bounds = Rect()
+                paint.getTextBounds(firstClockChar, 0, 1, bounds)
+                bounds.left.coerceAtLeast(0)
+            }
+        }
+
     Column(
         modifier = modifier.padding(start = 4.dp, end = 12.dp, top = 2.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         horizontalAlignment = Alignment.Start,
     ) {
         Row(
-            modifier = Modifier.offset(x = (-2).dp),
+            modifier = Modifier.offset { IntOffset(-clockLeftBearingPx, 0) },
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -745,7 +840,7 @@ private fun SpeedometerWithTripStack(
             ) {
                 val tripShape =
                     RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
-                val tripWidth = if (state.speedLimitDisplay != null) 188.dp else 156.dp
+                val tripWidth = if (state.speedLimitDisplay != null) 196.dp else 184.dp
                 Box(
                     modifier =
                         Modifier
@@ -761,7 +856,7 @@ private fun SpeedometerWithTripStack(
                     )
                 }
             }
-            CompactInlineSpeedometerCard(
+            ClassicStackedSpeedometerCard(
                 speedFloat = state.displaySpeedFloat,
                 speedInt = state.displaySpeed,
                 useMph = state.useMph,
@@ -783,20 +878,24 @@ internal fun rememberSmoothSpeed(speedFloat: Float): Int {
         if (abs(delta) < 0.05f) {
             anim.snapTo(target)
         } else {
-            val spec =
+            val durationMs =
                 when {
-                    target <= 0.1f -> tween<Float>(durationMillis = 160, easing = FastOutSlowInEasing)
-                    delta < 0f -> tween<Float>(durationMillis = 260, easing = FastOutSlowInEasing)
-                    else -> tween<Float>(durationMillis = 820, easing = LinearEasing)
+                    target <= 0.1f -> 220
+                    abs(delta) >= 18f -> 950
+                    delta < 0f -> 520
+                    else -> 980
                 }
-            anim.animateTo(targetValue = target, animationSpec = spec)
+            anim.animateTo(
+                targetValue = target,
+                animationSpec = tween<Float>(durationMillis = durationMs, easing = LinearEasing),
+            )
         }
     }
     return anim.value.roundToInt().coerceAtLeast(0)
 }
 
 @Composable
-internal fun CompactInlineSpeedometerCard(
+internal fun ClassicStackedSpeedometerCard(
     speedFloat: Float,
     speedInt: Int,
     useMph: Boolean,
@@ -823,14 +922,13 @@ internal fun CompactInlineSpeedometerCard(
             animationSpec = tween(durationMillis = 200),
             label = "speedOverspeedBorder",
         )
-    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
     val cardShape = RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
 
     Row(
         modifier =
             modifier
-                .height(68.dp)
-                .widthIn(min = if (speedLimit != null) 186.dp else 124.dp)
+                .height(96.dp)
+                .widthIn(min = if (speedLimit != null) 168.dp else 108.dp)
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
                 .then(
                     if (overspeedBorderColor.alpha > 0.01f) {
@@ -839,25 +937,26 @@ internal fun CompactInlineSpeedometerCard(
                         Modifier
                     },
                 ).clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
     ) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Column(
+            modifier = Modifier.widthIn(min = 74.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
             Text(
                 text = shownSpeed.toString(),
                 style =
                     TextStyle(
-                        fontSize = 44.sp,
-                        lineHeight = 44.sp,
+                        fontSize = 54.sp,
+                        lineHeight = 54.sp,
                         fontWeight = FontWeight.Medium,
-                        letterSpacing = (-1.2).sp,
+                        letterSpacing = (-1.4).sp,
                         fontFeatureSettings = "tnum",
                         color = activeColor,
-                        textAlign = TextAlign.End,
+                        textAlign = TextAlign.Center,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                         lineHeightStyle =
                             LineHeightStyle(
@@ -872,27 +971,19 @@ internal fun CompactInlineSpeedometerCard(
                 text = stringResource(if (useMph) R.string.unit_mph else R.string.unit_kmh).uppercase(Locale.US),
                 style =
                     TextStyle(
-                        fontSize = 12.sp,
-                        lineHeight = 14.sp,
+                        fontSize = 11.5.sp,
+                        lineHeight = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.1.sp,
+                        letterSpacing = 1.4.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                     ),
-                modifier = Modifier.padding(bottom = 5.dp),
                 maxLines = 1,
             )
         }
 
         if (speedLimit != null) {
-            Box(
-                modifier =
-                    Modifier
-                        .width(1.dp)
-                        .height(34.dp)
-                        .background(dividerColor),
-            )
-            SpeedLimitBadge(speedLimit = speedLimit, size = 40.dp)
+            SpeedLimitBadge(speedLimit = speedLimit, size = 50.dp)
         }
     }
 }
@@ -1712,6 +1803,64 @@ private fun formatWeatherSourceSubtitle(
 }
 
 @Composable
+private fun ParkTripSummaryPill(
+    summary: CompletedTripSummary,
+    useMph: Boolean,
+    hazeState: HazeState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(999.dp)
+    val distanceText =
+        if (useMph) {
+            String.format(Locale.US, "%.1f mi", summary.distanceMeters / 1609.344)
+        } else {
+            String.format(Locale.US, "%.1f km", summary.distanceMeters / 1000.0)
+        }
+    val totalMin = (summary.durationMs / 60_000L).coerceAtLeast(1L)
+    val timeText =
+        if (totalMin >= 60L) {
+            "${totalMin / 60L}h ${totalMin % 60L}m"
+        } else {
+            "$totalMin min"
+        }
+    val speedUnit = if (useMph) "mph" else "km/h"
+    val avgDisplay = mpsToDisplaySpeed(summary.avgSpeedMps, useMph)
+    val maxDisplay = mpsToDisplaySpeed(summary.maxSpeedMps, useMph)
+
+    Row(
+        modifier =
+            modifier
+                .butcherGlass(shape = shape, hazeState = hazeState)
+                .clip(shape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Lucide.Check,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = "Trip",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = "$distanceText · $timeText · Avg $avgDisplay · Max $maxDisplay $speedUnit",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun TripStatsDialog(
     tripStats: TripStats,
     useMph: Boolean,
@@ -1803,7 +1952,11 @@ private fun TripStatsDialog(
                         onClick = onResetTrip,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(imageVector = Lucide.RotateCcw, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(
+                            imageVector = Lucide.RotateCcw,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Reset Trip")
                     }

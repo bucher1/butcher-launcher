@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
                     onOpenHomeLauncherSettings = viewModel::openHomeLauncherSettings,
                     onCompleteOnboarding = viewModel::completeOnboarding,
                     onResetTrip = viewModel::resetTrip,
+                    onDismissParkTripSummary = viewModel::dismissParkTripSummary,
                     onLaunchApp = viewModel::launchApp,
                     onLaunchDockShortcut = viewModel::launchDockShortcut,
                     onMusicPlayPause = viewModel.musicRepo::togglePlayPause,

@@ -1,6 +1,9 @@
 package com.butcher.launcher.ui.dashboard
 
+import android.graphics.Bitmap
 import android.os.SystemClock
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -33,18 +36,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.get
 import com.butcher.launcher.R
 import com.butcher.launcher.core.music.MusicState
 import com.butcher.launcher.core.music.formatSongTime
@@ -137,28 +145,52 @@ private val CrispLineHeightStyle =
         trim = LineHeightStyle.Trim.Both,
     )
 
-private fun musicTitleStyle(color: Color): TextStyle =
+private val ArabicLineHeightStyle =
+    LineHeightStyle(
+        alignment = LineHeightStyle.Alignment.Center,
+        trim = LineHeightStyle.Trim.None,
+    )
+
+private val NotoSansArabicFamily =
+    FontFamily(
+        Font(R.font.noto_sans_arabic_medium, FontWeight.Medium),
+        Font(R.font.noto_sans_arabic_bold, FontWeight.Bold),
+    )
+
+private fun containsArabicScript(text: String): Boolean =
+    text.any { ch ->
+        val code = ch.code
+        code in 0x0600..0x06FF || code in 0x0750..0x077F || code in 0x08A0..0x08FF
+    }
+
+private fun musicTitleStyle(
+    color: Color,
+    isArabic: Boolean = false,
+): TextStyle =
     TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = if (isArabic) NotoSansArabicFamily else FontFamily.SansSerif,
         fontSize = 20.sp,
-        lineHeight = 24.sp,
+        lineHeight = if (isArabic) 28.sp else 24.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.sp,
         color = color,
         platformStyle = PlatformTextStyle(includeFontPadding = false),
-        lineHeightStyle = CrispLineHeightStyle,
+        lineHeightStyle = if (isArabic) ArabicLineHeightStyle else CrispLineHeightStyle,
     )
 
-private fun musicArtistStyle(color: Color): TextStyle =
+private fun musicArtistStyle(
+    color: Color,
+    isArabic: Boolean = false,
+): TextStyle =
     TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = if (isArabic) NotoSansArabicFamily else FontFamily.SansSerif,
         fontSize = 15.sp,
-        lineHeight = 19.sp,
+        lineHeight = if (isArabic) 22.sp else 19.sp,
         fontWeight = FontWeight.Medium,
         letterSpacing = 0.sp,
         color = color,
         platformStyle = PlatformTextStyle(includeFontPadding = false),
-        lineHeightStyle = CrispLineHeightStyle,
+        lineHeightStyle = if (isArabic) ArabicLineHeightStyle else CrispLineHeightStyle,
     )
 
 private fun musicTimestampStyle(
@@ -167,8 +199,8 @@ private fun musicTimestampStyle(
 ): TextStyle =
     TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 13.sp,
-        lineHeight = 15.sp,
+        fontSize = 14.5.sp,
+        lineHeight = 16.sp,
         fontWeight = if (emphasized) FontWeight.Bold else FontWeight.SemiBold,
         letterSpacing = 0.2.sp,
         fontFeatureSettings = "tnum",
@@ -237,6 +269,13 @@ internal fun CompactInlineMusicCard(
     }
     val progress = rememberLiveTrackProgress(music = music, onSeek = onSeek)
     val artworkBitmap = remember(music.artwork) { music.artwork?.asImageBitmap() }
+    val rawArtworkGlow = remember(music.artwork) { extractMutedArtworkAccent(music.artwork) }
+    val artworkGlowColor by
+        animateColorAsState(
+            targetValue = rawArtworkGlow ?: Color.Transparent,
+            animationSpec = tween(durationMillis = 450),
+            label = "musicArtworkGlow",
+        )
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceMuted = MaterialTheme.colorScheme.onSurfaceVariant
     val artShape = RoundedCornerShape(11.dp)
@@ -247,7 +286,26 @@ internal fun CompactInlineMusicCard(
                 .width(464.dp)
                 .height(118.dp)
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
-                .clip(cardShape),
+                .clip(cardShape)
+                .drawBehind {
+                    if (artworkGlowColor.alpha > 0.005f) {
+                        val glowCenter = Offset(x = 64.dp.toPx(), y = size.height / 2f)
+                        val glowRadius = 118.dp.toPx()
+                        drawRect(
+                            brush =
+                                Brush.radialGradient(
+                                    colors =
+                                        listOf(
+                                            artworkGlowColor.copy(alpha = artworkGlowColor.alpha * 0.14f),
+                                            artworkGlowColor.copy(alpha = artworkGlowColor.alpha * 0.05f),
+                                            Color.Transparent,
+                                        ),
+                                    center = glowCenter,
+                                    radius = glowRadius,
+                                ),
+                        )
+                    }
+                },
     ) {
         Row(
             modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 13.dp),
@@ -293,9 +351,14 @@ internal fun CompactInlineMusicCard(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        val titleText = music.title.ifBlank { "Playing" }
                         Text(
-                            text = music.title.ifBlank { "Playing" },
-                            style = musicTitleStyle(onSurface),
+                            text = titleText,
+                            style =
+                                musicTitleStyle(
+                                    color = onSurface,
+                                    isArabic = containsArabicScript(titleText),
+                                ),
                             maxLines = 1,
                             softWrap = false,
                             modifier =
@@ -311,7 +374,11 @@ internal fun CompactInlineMusicCard(
                         if (music.artist.isNotBlank()) {
                             Text(
                                 text = music.artist,
-                                style = musicArtistStyle(onSurface.copy(alpha = 0.82f)),
+                                style =
+                                    musicArtistStyle(
+                                        color = onSurface.copy(alpha = 0.82f),
+                                        isArabic = containsArabicScript(music.artist),
+                                    ),
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier =
@@ -437,5 +504,48 @@ internal fun CompactInlineMusicCard(
                 }
             }
         }
+    }
+}
+
+private fun extractMutedArtworkAccent(bitmap: Bitmap?): Color? {
+    if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
+    if (bitmap.config == Bitmap.Config.HARDWARE) return null
+    val steps = 8
+    val hsv = FloatArray(3)
+    var rSum = 0L
+    var gSum = 0L
+    var bSum = 0L
+    var count = 0
+    return try {
+        for (iy in 0 until steps) {
+            val y = ((iy + 0.5f) / steps * bitmap.height).toInt().coerceIn(0, bitmap.height - 1)
+            for (ix in 0 until steps) {
+                val x = ((ix + 0.5f) / steps * bitmap.width).toInt().coerceIn(0, bitmap.width - 1)
+                val pixel = bitmap[x, y]
+                if (android.graphics.Color.alpha(pixel) < 180) continue
+                android.graphics.Color.colorToHSV(pixel, hsv)
+                if (hsv[1] < 0.18f || hsv[2] < 0.18f) continue
+                rSum += android.graphics.Color.red(pixel)
+                gSum += android.graphics.Color.green(pixel)
+                bSum += android.graphics.Color.blue(pixel)
+                count++
+            }
+        }
+        if (count == 0) {
+            null
+        } else {
+            val avgRgb =
+                android.graphics.Color.rgb(
+                    (rSum / count).toInt(),
+                    (gSum / count).toInt(),
+                    (bSum / count).toInt(),
+                )
+            android.graphics.Color.colorToHSV(avgRgb, hsv)
+            hsv[1] = hsv[1].coerceIn(0.26f, 0.50f)
+            hsv[2] = hsv[2].coerceIn(0.45f, 0.66f)
+            Color(android.graphics.Color.HSVToColor(hsv))
+        }
+    } catch (_: Exception) {
+        null
     }
 }

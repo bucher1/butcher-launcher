@@ -62,6 +62,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -127,6 +128,8 @@ import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.hazeBlur
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -201,6 +204,11 @@ internal fun SettingsSheet(
     var activeTab by remember { mutableStateOf(SettingsTab.APPEARANCE) }
     var peeking by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+    val tabContentScroll = rememberScrollState()
+    val sidebarScroll = rememberScrollState()
+    var lastScrolledTab by remember { mutableStateOf(activeTab) }
+    var savedPeekScroll by remember { mutableIntStateOf(0) }
+    var savedSidebarScroll by remember { mutableIntStateOf(0) }
 
     BackHandler {
         if (peeking) {
@@ -222,6 +230,32 @@ internal fun SettingsSheet(
             animationSpec = tween(durationMillis = 180),
             label = "settingsModalAlpha",
         )
+    val modalVisible = modalAlpha > 0.01f
+
+    LaunchedEffect(activeTab) {
+        if (activeTab != lastScrolledTab) {
+            lastScrolledTab = activeTab
+            savedPeekScroll = 0
+            tabContentScroll.scrollTo(0)
+        }
+    }
+
+    LaunchedEffect(peeking, modalVisible) {
+        if (!peeking && modalVisible) {
+            if (savedPeekScroll > 0) {
+                withTimeoutOrNull(400L) {
+                    snapshotFlow { tabContentScroll.maxValue }.first { it >= savedPeekScroll }
+                }
+                tabContentScroll.scrollTo(savedPeekScroll.coerceAtMost(tabContentScroll.maxValue))
+            }
+            if (savedSidebarScroll > 0) {
+                withTimeoutOrNull(400L) {
+                    snapshotFlow { sidebarScroll.maxValue }.first { it >= savedSidebarScroll }
+                }
+                sidebarScroll.scrollTo(savedSidebarScroll.coerceAtMost(sidebarScroll.maxValue))
+            }
+        }
+    }
 
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
         BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -244,7 +278,7 @@ internal fun SettingsSheet(
                 )
             }
 
-            if (modalAlpha > 0.01f) {
+            if (modalVisible) {
                 val glass = LocalButcherGlassConfig.current
                 val modalFillColor =
                     when (glass.style) {
@@ -306,15 +340,14 @@ internal fun SettingsSheet(
                 ) {
                     SettingsTopHeader(
                         activeTab = activeTab,
-                        onPeek = { peeking = true },
+                        onPeek = {
+                            savedPeekScroll = tabContentScroll.value
+                            savedSidebarScroll = sidebarScroll.value
+                            peeking = true
+                        },
                         onDismiss = onDismiss,
                     )
                     OemHairlineDivider()
-
-                    val tabContentScroll = rememberScrollState()
-                    LaunchedEffect(activeTab) {
-                        tabContentScroll.scrollTo(0)
-                    }
 
                     if (isWideLayout) {
                         Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -326,7 +359,7 @@ internal fun SettingsSheet(
                                         .width(sidebarWidth)
                                         .fillMaxHeight()
                                         .background(OemSidebarFill)
-                                        .verticalScroll(rememberScrollState())
+                                        .verticalScroll(sidebarScroll)
                                         .padding(horizontal = 10.dp, vertical = 12.dp),
                             )
                             Box(
@@ -1094,7 +1127,7 @@ private fun MapStylePresetCard(
             MapStylePreset.FEMTO_OPENMAP -> {
                 MapPreviewColors(
                     bg = Color(0xFF121318),
-                    water = Color(0xFF29437A),
+                    water = Color(0xFF162A47),
                     major = Color(0xFFC5C6D0),
                     minor = Color(0xFF535866),
                 )
@@ -1982,26 +2015,56 @@ private fun ColumnScope.SystemOfflineTab(
             Text(
                 text =
                     when {
+                        state.isUnmeteredWifi -> {
+                            "Unmetered Wi-Fi — clock, weather, speed limits & offline maps auto-sync on connect."
+                        }
+
                         state.settings.allowMeteredDownloads -> {
-                            "Mobile hotspot downloads enabled — updates allowed on metered connections."
+                            "Unlimited hotspot downloads enabled — updates of any size allowed."
                         }
 
                         state.online && state.metered -> {
-                            "Metered hotspot detected — heavy background updates paused to save data."
+                            "Mobile hotspot — updates under 500 MB auto-sync; larger batches wait for Wi-Fi."
                         }
 
                         else -> {
-                            "Auto-updates on Wi-Fi when stale; enable hotspot downloads below if needed."
+                            "Auto-syncs on Wi-Fi connect, or on mobile hotspots for updates under 500 MB."
                         }
                     },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (state.lastAutoSync.syncedAtEpochMs > 0L) {
+                val minsAgo = ((state.nowEpochMs - state.lastAutoSync.syncedAtEpochMs).coerceAtLeast(0L)) / 60_000L
+                val ageText =
+                    when {
+                        minsAgo < 1L -> "Just now"
+                        minsAgo < 60L -> "${minsAgo}m ago"
+                        else -> "${minsAgo / 60L}h ago"
+                    }
+                val viaText = if (state.lastAutoSync.viaWifi) "Wi-Fi" else "Hotspot"
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Lucide.Check,
+                        contentDescription = null,
+                        tint = Color(0xFF4ADE80),
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = "Last auto-sync via $viaText · $ageText",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
+                    )
+                }
+            }
         }
         OemHairlineDivider()
         OemSwitchRow(
-            title = "Allow Downloads on Mobile Hotspot",
-            subtitle = "Unlock automatic map & speed-limit updates over metered hotspots",
+            title = "Allow Large Downloads on Hotspot",
+            subtitle = "Allow automatic updates over 500 MB on metered mobile hotspots",
             checked = state.settings.allowMeteredDownloads,
             onCheckedChange = { enabled -> onUpdateSettings { it.copy(allowMeteredDownloads = enabled) } },
         )

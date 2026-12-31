@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+    createRoadSnapper,
     extractRoadSegments,
     isDrivableRoadLayerId,
     type RoadSegment,
@@ -85,5 +86,89 @@ describe("road-snap", () => {
         expect(isDrivableRoadLayerId("highway_motorway_casing")).toBe(false);
         expect(isDrivableRoadLayerId("highway_path")).toBe(false);
         expect(isDrivableRoadLayerId("railway_minor")).toBe(false);
+    });
+
+    it("stays on the straight main road instead of jumping onto a slight right-turn slip lane", () => {
+        const snapper = createRoadSnapper();
+        // Straight primary road running due north along lon = 50.64000
+        const straightRoad: RoadSegment = {
+            lat1: 26.25,
+            lon1: 50.64,
+            lat2: 26.26,
+            lon2: 50.64,
+            roadRank: 4,
+            isRamp: false,
+        };
+        // Slight ~18° right-turn slip lane peeling off from the right side near lat 26.255
+        const slightRightTurn: RoadSegment = {
+            lat1: 26.2548,
+            lon1: 50.64005,
+            lat2: 26.2558,
+            lon2: 50.64041,
+            roadRank: 4,
+            isRamp: false,
+        };
+        // Fix 1: establish lock on the straight road
+        const first = snapper.snap(26.2545, 50.64004, 0, [straightRoad, slightRightTurn]);
+        expect(first?.lon).toBeCloseTo(50.64, 5);
+
+        // Fix 2: driving straight (0°) in the right lane right over the slip-lane gore point (~6 m east of main centerline, ~0 m from slip lane)
+        const atFork = snapper.snap(26.2549, 50.64007, 0, [straightRoad, slightRightTurn]);
+        expect(atFork?.lon).toBeCloseTo(50.64, 5);
+
+        // Fix 3: continue straight past the fork — never twitches onto the right branch
+        const pastFork = snapper.snap(26.2552, 50.64006, 0, [straightRoad, slightRightTurn]);
+        expect(pastFork?.lon).toBeCloseTo(50.64, 5);
+    });
+
+    it("switches cleanly onto a slight right turn when the vehicle heading actually turns right", () => {
+        const snapper = createRoadSnapper();
+        const straightRoad: RoadSegment = {
+            lat1: 26.25,
+            lon1: 50.64,
+            lat2: 26.26,
+            lon2: 50.64,
+            roadRank: 4,
+            isRamp: false,
+        };
+        const slightRightTurn: RoadSegment = {
+            lat1: 26.2548,
+            lon1: 50.64005,
+            lat2: 26.2558,
+            lon2: 50.64041,
+            roadRank: 4,
+            isRamp: false,
+        };
+        // Establish lock on straight road
+        snapper.snap(26.2545, 50.64004, 0, [straightRoad, slightRightTurn]);
+        // Vehicle steers ~18° right onto the diverging road
+        const turning = snapper.snap(26.2551, 50.64016, 18, [straightRoad, slightRightTurn]);
+        expect(turning).not.toBeNull();
+        expect(turning?.roadBearingDeg ?? 0).toBeGreaterThan(12);
+    });
+
+    it("absorbs a single noisy GPS glitch onto a diverging ramp without hijacking the straight road", () => {
+        const snapper = createRoadSnapper();
+        const straightHighway: RoadSegment = {
+            lat1: 26.25,
+            lon1: 50.64,
+            lat2: 26.26,
+            lon2: 50.64,
+            roadRank: 5,
+            isRamp: false,
+        };
+        const exitRamp: RoadSegment = {
+            lat1: 26.2548,
+            lon1: 50.64009,
+            lat2: 26.2558,
+            lon2: 50.64036,
+            roadRank: 1,
+            isRamp: true,
+        };
+        snapper.snap(26.2546, 50.64003, 0, [straightHighway, exitRamp]);
+        // Single noisy fix 11 m east right on top of the ramp, heading still straight (2°)
+        const glitch = snapper.snap(26.255, 50.64013, 2, [straightHighway, exitRamp]);
+        expect(glitch?.lon).toBeCloseTo(50.64, 5);
+        expect(glitch?.isRamp).toBe(false);
     });
 });

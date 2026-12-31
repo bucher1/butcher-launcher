@@ -409,6 +409,7 @@ describe("injectFeatures: accent recolour", () => {
         const style = injectFeatures(baseStyle(), { ...OFF, accent });
         expect(paintOf(style, "bg")?.["background-color"]).toBe(accent.background);
         expect(paintOf(style, "water")?.["fill-color"]).toBe(accent.water);
+        expect(paintOf(style, "water")?.["fill-outline-color"]).toBe("#565656");
         expect(paintOf(style, "park")?.["fill-color"]).toBe(accent.land);
         expect(paintOf(style, "building")?.["fill-color"]).toBe(accent.building);
     });
@@ -443,10 +444,23 @@ describe("injectFeatures: accent recolour", () => {
         expect(paintOf(style, "aeroway-runway")?.["line-color"]).toBeUndefined();
     });
 
+    it("blends the distant horizon with atmospheric sky fog matching the accent background", () => {
+        const style = injectFeatures(baseStyle(), { ...OFF, accent });
+        expect(style.sky).toEqual({
+            "sky-color": accent.background,
+            "sky-horizon-blend": 0.45,
+            "horizon-color": accent.background,
+            "horizon-fog-blend": 0.72,
+            "fog-color": accent.background,
+            "fog-ground-blend": 0.65,
+        });
+    });
+
     it("applies no recolour for a plain (non-accent) style", () => {
         const style = injectFeatures(baseStyle(), OFF);
         expect(paintOf(style, "bg")).toBeUndefined();
         expect(paintOf(style, "building")?.["fill-color"]).toBeUndefined();
+        expect(style.sky).toBeUndefined();
     });
 });
 
