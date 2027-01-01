@@ -1,13 +1,5 @@
 package com.butcher.launcher.core.settings
 
-import java.util.Locale
-
-internal enum class ThemeMode {
-    DARK,
-    LIGHT,
-    SYSTEM,
-}
-
 internal enum class GlassStylePreset(
     val displayName: String,
     val subtitle: String,
@@ -22,26 +14,11 @@ internal enum class MapStylePreset(
     FEMTO_OPENMAP("Butcher Default", "Dark slate map with midnight-marine water & crisp silver roads"),
 }
 
-internal enum class HudBarStyle(
-    val displayName: String,
-    val subtitle: String,
-) {
-    UNIFIED_BAR("Compact Stacked", "Slim music bar with inline controls and scrubber"),
-}
-
 internal enum class SpeedometerStyle(
     val displayName: String,
     val subtitle: String,
 ) {
     CLASSIC_STACKED("Classic Stacked", "Large speed readout stacked above unit with speed-limit sign beside it"),
-}
-
-internal enum class VehicleIconStyle(
-    val displayName: String,
-    val subtitle: String,
-    val jsKey: String,
-) {
-    SLENDER_CHEVRON("Slender Chevron", "Razor-sharp faceted titanium navigation chevron", "slender-chevron"),
 }
 
 internal enum class StatusBarStyle(
@@ -88,19 +65,12 @@ internal enum class ClockFormatPreference {
     H24,
 }
 
-internal data class SavedLocation(
-    val latitude: Double,
-    val longitude: Double,
-    val bearingDeg: Float = 0f,
-)
-
 internal const val MIN_WIDGET_SCALE = 0.75f
 internal const val MAX_WIDGET_SCALE = 1.50f
 internal const val MAX_MUSIC_AUTO_HIDE_SECONDS = 120
 internal const val MAX_OVERSPEED_BUFFER_UNITS = 30
 
 internal data class ButcherSettings(
-    val themeMode: ThemeMode = ThemeMode.DARK,
     val themePreset: ThemePreset = ThemePreset.OBSIDIAN_STEEL,
     val hudLayout: HudLayoutStyle = HudLayoutStyle.FLOATING_GLASS,
     val speedUnit: SpeedUnitPreference = SpeedUnitPreference.KMH,
@@ -134,7 +104,6 @@ internal data class ButcherSettings(
     val hiddenPackages: Set<String> = emptySet(),
     val allowMeteredDownloads: Boolean = false,
     val onboardingCompleted: Boolean = false,
-    val cacheRadiusKm: Int = 50,
     val overallUiScale: Float = 1.0f,
     val statusBarScale: Float = 1.0f,
     val speedometerScale: Float = 1.0f,
@@ -146,21 +115,19 @@ internal data class ButcherSettings(
     val glassBlurDp: Float = 18f,
     val cardCornerRadiusDp: Float = 12f,
     val mapStylePreset: MapStylePreset = MapStylePreset.FEMTO_OPENMAP,
-    val hudBarStyle: HudBarStyle = HudBarStyle.UNIFIED_BAR,
     val speedometerStyle: SpeedometerStyle = SpeedometerStyle.CLASSIC_STACKED,
-    val vehicleIconStyle: VehicleIconStyle = VehicleIconStyle.SLENDER_CHEVRON,
     val statusBarStyle: StatusBarStyle = StatusBarStyle.COMPACT_PILL,
     val statusFontStyle: StatusFontStyle = StatusFontStyle.BUTCHER_DEFAULT,
 ) {
     fun effectiveScale(elementScale: Float): Float = (overallUiScale * elementScale).coerceIn(0.65f, 1.85f)
 
-    fun resolveUseMph(locale: Locale = Locale.getDefault()): Boolean =
+    fun resolveUseMph(): Boolean =
         when (speedUnit) {
             SpeedUnitPreference.KMH -> false
             SpeedUnitPreference.MPH -> true
         }
 
-    fun resolveUseFahrenheit(locale: Locale = Locale.getDefault()): Boolean =
+    fun resolveUseFahrenheit(): Boolean =
         when (tempUnit) {
             TempUnitPreference.CELSIUS -> false
             TempUnitPreference.FAHRENHEIT -> true

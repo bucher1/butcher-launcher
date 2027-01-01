@@ -1713,8 +1713,8 @@ private fun ColumnScope.SystemOfflineTab(
                 val freshnessMs = 5L * 24L * 60L * 60L * 1000L
                 val selectedUpdatedMs = cache.regionUpdatedEpochMs[selectedGcc.id] ?: 0L
                 val ageMs =
-                    if (selectedUpdatedMs > 0L) {
-                        (nowMs - selectedUpdatedMs).coerceAtLeast(0L)
+                    if (selectedUpdatedMs in 1L..nowMs) {
+                        nowMs - selectedUpdatedMs
                     } else {
                         Long.MAX_VALUE
                     }
@@ -1723,7 +1723,7 @@ private fun ColumnScope.SystemOfflineTab(
                 val anyCachedRegionStale =
                     cache.cachedGccRegions.any { id ->
                         val ts = cache.regionUpdatedEpochMs[id] ?: 0L
-                        ts <= 0L || (nowMs - ts).coerceAtLeast(0L) >= freshnessMs
+                        ts !in 1L..nowMs || nowMs - ts >= freshnessMs
                     } || !speedLimitsHealthy
                 val daysRemaining = (((freshnessMs - ageMs) / (24L * 60L * 60L * 1000L)) + 1L).coerceIn(1L, 5L)
 

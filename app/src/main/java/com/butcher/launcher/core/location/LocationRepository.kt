@@ -34,6 +34,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 private const val TAG = "LocationRepository"
@@ -68,6 +69,8 @@ private const val TELEPORT_CHECK_WINDOW_NANOS = 15_000_000_000L
 private const val MIN_BEARING_SPEED_MPS = 1.5f
 private const val MIN_BEARING_MOVE_METERS = 6f
 private const val MIN_UPDATE_INTERVAL_MS = 250L
+private const val NETWORK_UPDATE_INTERVAL_MS = 5_000L
+private const val NETWORK_MIN_DISTANCE_METERS = 10f
 private const val GPS_REKICK_INTERVAL_MS = 15_000L
 private const val GPS_REKICK_STALE_NANOS = 15_000_000_000L
 private const val MIN_LIVE_FIX_GAP_NANOS = 120_000_000L
@@ -215,6 +218,12 @@ internal class LocationRepository private constructor(
 
     fun requestImmediateFix() {
         immediateFixRequests.tryEmit(Unit)
+    }
+
+    fun persistLocationNow(fix: Location) {
+        if (!isRealCoordinate(fix.latitude, fix.longitude)) return
+        lastPersistedElapsedNanos = SystemClock.elapsedRealtimeNanos()
+        writePersistedFix(fix)
     }
 
     fun hasLocationPermission(): Boolean =
@@ -410,9 +419,11 @@ internal class LocationRepository private constructor(
                     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
                     PackageManager.PERMISSION_GRANTED
             if (manager == null || !hasPerm) {
-                val persisted = readPersistedFix()
-                trySend(persisted)
-                awaitClose {}
+                val seedJob =
+                    launch(Dispatchers.IO) {
+                        trySend(readPersistedFix())
+                    }
+                awaitClose { seedJob.cancel() }
                 return@callbackFlow
             }
 
@@ -423,8 +434,10 @@ internal class LocationRepository private constructor(
             garageDriftTracker.reset()
 
             val lastRawGpsNanos = AtomicLong(0L)
+            val receivedLiveFix = AtomicBoolean(false)
             val listener =
                 LocationListenerCompat { location ->
+                    receivedLiveFix.set(true)
                     if (location.provider == LocationManager.GPS_PROVIDER) {
                         val now = SystemClock.elapsedRealtimeNanos()
                         val isFresh =
@@ -434,13 +447,21 @@ internal class LocationRepository private constructor(
                     }
                     trySend(location)
                 }
-            val request =
+            val highAccuracyRequest =
                 LocationRequestCompat
                     .Builder(MIN_UPDATE_INTERVAL_MS)
                     .setMinUpdateIntervalMillis(MIN_UPDATE_INTERVAL_MS)
                     .setMinUpdateDistanceMeters(0f)
                     .setMaxUpdateDelayMillis(0L)
                     .setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY)
+                    .build()
+            val networkRequest =
+                LocationRequestCompat
+                    .Builder(NETWORK_UPDATE_INTERVAL_MS)
+                    .setMinUpdateIntervalMillis(NETWORK_UPDATE_INTERVAL_MS)
+                    .setMinUpdateDistanceMeters(NETWORK_MIN_DISTANCE_METERS)
+                    .setMaxUpdateDelayMillis(0L)
+                    .setQuality(LocationRequestCompat.QUALITY_BALANCED_POWER_ACCURACY)
                     .build()
 
             val availableProviders = runCatching { manager.allProviders.toSet() }.getOrDefault(emptySet())
@@ -492,10 +513,16 @@ internal class LocationRepository private constructor(
                     Log.w(TAG, "getLastKnownLocation($provider) failed: ${err.message}")
                 }
                 try {
+                    val providerRequest =
+                        if (provider == LocationManager.NETWORK_PROVIDER) {
+                            networkRequest
+                        } else {
+                            highAccuracyRequest
+                        }
                     LocationManagerCompat.requestLocationUpdates(
                         manager,
                         provider,
-                        request,
+                        providerRequest,
                         listener,
                         Looper.getMainLooper(),
                     )
@@ -520,6 +547,7 @@ internal class LocationRepository private constructor(
                         currentFixSignals += signal
                         manager.getCurrentLocation(provider, signal, mainExecutor) { location ->
                             if (location != null && isRealCoordinate(location.latitude, location.longitude)) {
+                                receivedLiveFix.set(true)
                                 if (location.provider == LocationManager.GPS_PROVIDER) {
                                     val now = SystemClock.elapsedRealtimeNanos()
                                     val isFresh =
@@ -552,6 +580,7 @@ internal class LocationRepository private constructor(
                                     cached.elapsedRealtimeNanos > 0L &&
                                     nowNanos - cached.elapsedRealtimeNanos in 0L..FRESH_SEED_SPEED_MAX_AGE_NANOS
                                 ) {
+                                    receivedLiveFix.set(true)
                                     trySend(cached)
                                 }
                             } catch (err: Exception) {
@@ -594,6 +623,7 @@ internal class LocationRepository private constructor(
                                     if (location != null &&
                                         isRealCoordinate(location.latitude, location.longitude)
                                     ) {
+                                        receivedLiveFix.set(true)
                                         lastRawGpsNanos.set(SystemClock.elapsedRealtimeNanos())
                                         trySend(location)
                                     }
@@ -635,7 +665,12 @@ internal class LocationRepository private constructor(
                     trySend(sanitizedSeed)
                 }
             } else {
-                trySend(readPersistedFix())
+                launch(Dispatchers.IO) {
+                    val persisted = readPersistedFix()
+                    if (!receivedLiveFix.get()) {
+                        trySend(persisted)
+                    }
+                }
             }
 
             awaitClose {
@@ -700,6 +735,10 @@ internal class LocationRepository private constructor(
         val last = lastPersistedElapsedNanos
         if (last != Long.MIN_VALUE && nowNanos - last in 0 until PERSIST_THROTTLE_NANOS) return
         lastPersistedElapsedNanos = nowNanos
+        writePersistedFix(fix)
+    }
+
+    private fun writePersistedFix(fix: Location) {
         lastFixPrefs.edit {
             putLong(KEY_LAT, fix.latitude.toRawBits())
             putLong(KEY_LON, fix.longitude.toRawBits())

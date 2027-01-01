@@ -6,12 +6,12 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +46,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,7 +67,8 @@ import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import kotlin.math.roundToLong
 
-private val MUSIC_CARD_WIDTH = 356.dp
+private val MUSIC_CARD_WIDTH = 488.dp
+private val MUSIC_CARD_HEIGHT = 92.dp
 
 private data class LiveTrackProgress(
     val hasDuration: Boolean,
@@ -163,11 +165,12 @@ private fun musicTitleStyle(
 ): TextStyle =
     TextStyle(
         fontFamily = FontFamily.Default,
-        fontSize = 17.sp,
-        lineHeight = if (isArabic) 24.sp else 21.sp,
+        fontSize = 16.sp,
+        lineHeight = if (isArabic) 20.sp else 19.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.sp,
         color = color,
+        textAlign = TextAlign.Left,
         textDirection = TextDirection.Content,
         platformStyle = PlatformTextStyle(includeFontPadding = false),
         lineHeightStyle = if (isArabic) ArabicLineHeightStyle else CrispLineHeightStyle,
@@ -179,11 +182,12 @@ private fun musicArtistStyle(
 ): TextStyle =
     TextStyle(
         fontFamily = FontFamily.Default,
-        fontSize = 13.sp,
-        lineHeight = if (isArabic) 19.sp else 17.sp,
+        fontSize = 12.5.sp,
+        lineHeight = if (isArabic) 16.sp else 15.sp,
         fontWeight = FontWeight.Normal,
         letterSpacing = 0.1.sp,
         color = color,
+        textAlign = TextAlign.Left,
         textDirection = TextDirection.Content,
         platformStyle = PlatformTextStyle(includeFontPadding = false),
         lineHeightStyle = if (isArabic) ArabicLineHeightStyle else CrispLineHeightStyle,
@@ -195,8 +199,8 @@ private fun musicTimestampStyle(
 ): TextStyle =
     TextStyle(
         fontFamily = FontFamily.Default,
-        fontSize = 11.5.sp,
-        lineHeight = 14.sp,
+        fontSize = 11.sp,
+        lineHeight = 12.sp,
         fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Medium,
         letterSpacing = 0.2.sp,
         fontFeatureSettings = "tnum",
@@ -239,9 +243,8 @@ private fun MediaPermissionPromptCard(
 }
 
 /**
- * Femto-inspired two-tier OEM music card: cover art with a hardware-bitmap-safe ambient color
- * glow radiating around it, full-width Arabic-safe typography + inline scrubber on the top row,
- * and a dedicated full-width transport bar underneath.
+ * Sleek wide OEM music card combining full-height edge-to-edge glowing album art on the left,
+ * title/artist paired with minimal mid-right transport controls, and a full-width scrubber below.
  */
 @Composable
 internal fun CompactInlineMusicCard(
@@ -265,7 +268,7 @@ internal fun CompactInlineMusicCard(
         return
     }
     val progress = rememberLiveTrackProgress(music = music, onSeek = onSeek)
-    val artworkBitmap = remember(music.artwork) { music.artwork?.asImageBitmap() }
+    val artworkBitmap = remember(music.artwork) { music.artwork?.takeUnless { it.isRecycled }?.asImageBitmap() }
     val rawArtworkGlow = remember(music.artwork) { extractVibrantArtworkAccent(music.artwork) }
     val artworkGlowColor by
         animateColorAsState(
@@ -275,146 +278,172 @@ internal fun CompactInlineMusicCard(
         )
     val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceMuted = MaterialTheme.colorScheme.onSurfaceVariant
-    val artShape = RoundedCornerShape(10.dp)
     val hasGlow = artworkGlowColor.alpha > 0.005f
 
     Box(
         modifier =
             modifier
                 .width(MUSIC_CARD_WIDTH)
+                .height(MUSIC_CARD_HEIGHT)
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
                 .clip(cardShape)
                 .drawBehind {
                     if (hasGlow) {
-                        val glowCenter = Offset(x = 52.dp.toPx(), y = 52.dp.toPx())
-                        val glowRadius = 132.dp.toPx()
+                        val bloomCenter = Offset(x = MUSIC_CARD_HEIGHT.toPx() * 0.94f, y = size.height / 2f)
+                        val bloomRadius = 185.dp.toPx()
                         drawRect(
                             brush =
                                 Brush.radialGradient(
                                     colors =
                                         listOf(
-                                            artworkGlowColor.copy(alpha = artworkGlowColor.alpha * 0.24f),
-                                            artworkGlowColor.copy(alpha = artworkGlowColor.alpha * 0.09f),
+                                            artworkGlowColor.copy(alpha = artworkGlowColor.alpha * 0.38f),
+                                            artworkGlowColor.copy(alpha = artworkGlowColor.alpha * 0.16f),
+                                            artworkGlowColor.copy(alpha = artworkGlowColor.alpha * 0.05f),
                                             Color.Transparent,
                                         ),
-                                    center = glowCenter,
-                                    radius = glowRadius,
+                                    center = bloomCenter,
+                                    radius = bloomRadius,
                                 ),
                         )
                     }
                 },
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            Box(
+                modifier =
+                    Modifier
+                        .width(MUSIC_CARD_HEIGHT)
+                        .fillMaxHeight()
+                        .background(Color(0xFF1F2228)),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(76.dp)
-                            .drawBehind {
-                                if (hasGlow) {
-                                    val haloRadius = size.maxDimension * 0.88f
-                                    drawCircle(
-                                        brush =
-                                            Brush.radialGradient(
-                                                colors =
-                                                    listOf(
-                                                        artworkGlowColor.copy(
-                                                            alpha = artworkGlowColor.alpha * 0.44f,
-                                                        ),
-                                                        artworkGlowColor.copy(
-                                                            alpha = artworkGlowColor.alpha * 0.18f,
-                                                        ),
-                                                        Color.Transparent,
-                                                    ),
-                                                center = center,
-                                                radius = haloRadius,
-                                            ),
-                                        radius = haloRadius,
-                                        center = center,
-                                    )
-                                }
-                            },
-                    contentAlignment = Alignment.Center,
-                ) {
+                if (artworkBitmap != null) {
+                    Image(
+                        bitmap = artworkBitmap,
+                        contentDescription = music.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                     Box(
                         modifier =
                             Modifier
-                                .fillMaxSize()
-                                .clip(artShape)
-                                .background(Color(0xFF1F2228))
-                                .border(
-                                    width = 1.dp,
-                                    color =
-                                        if (hasGlow) {
-                                            artworkGlowColor.copy(alpha = 0.42f)
-                                        } else {
-                                            Color.White.copy(alpha = 0.12f)
-                                        },
-                                    shape = artShape,
+                                .align(Alignment.CenterEnd)
+                                .width(26.dp)
+                                .fillMaxHeight()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors =
+                                            listOf(
+                                                Color.Transparent,
+                                                Color(0xFF131417).copy(alpha = 0.74f),
+                                            ),
+                                    ),
                                 ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (artworkBitmap != null) {
-                            Image(
-                                bitmap = artworkBitmap,
-                                contentDescription = music.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Lucide.Music,
-                                contentDescription = null,
-                                tint = onSurfaceMuted.copy(alpha = 0.6f),
-                                modifier = Modifier.size(26.dp),
-                            )
-                        }
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    val titleText = music.title.ifBlank { "Playing" }
-                    Text(
-                        text = titleText,
-                        style =
-                            musicTitleStyle(
-                                color = onSurface,
-                                isArabic = containsArabicScript(titleText),
-                            ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth(),
                     )
-                    if (music.artist.isNotBlank()) {
+                } else {
+                    Icon(
+                        imageVector = Lucide.Music,
+                        contentDescription = null,
+                        tint = onSurfaceMuted.copy(alpha = 0.6f),
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+            }
+
+            Column(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(start = 13.dp, end = 12.dp, top = 9.dp, bottom = 7.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        val titleText = music.title.ifBlank { "Playing" }
                         Text(
-                            text = music.artist,
+                            text = titleText,
                             style =
-                                musicArtistStyle(
-                                    color = onSurface.copy(alpha = 0.72f),
-                                    isArabic = containsArabicScript(music.artist),
+                                musicTitleStyle(
+                                    color = onSurface,
+                                    isArabic = containsArabicScript(titleText),
                                 ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        if (music.artist.isNotBlank()) {
+                            Text(
+                                text = music.artist,
+                                style =
+                                    musicArtistStyle(
+                                        color = onSurface.copy(alpha = 0.72f),
+                                        isArabic = containsArabicScript(music.artist),
+                                    ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
+
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
+                        IconButton(onClick = onPrev, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                imageVector = Lucide.SkipBack,
+                                contentDescription = "Previous",
+                                tint = onSurface.copy(alpha = 0.86f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        IconButton(onClick = onPlayPause, modifier = Modifier.size(36.dp)) {
+                            Icon(
+                                imageVector = if (music.isPlaying) Lucide.Pause else Lucide.Play,
+                                contentDescription = if (music.isPlaying) "Pause" else "Play",
+                                tint = onSurface,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        IconButton(onClick = onNext, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                imageVector = Lucide.SkipForward,
+                                contentDescription = "Next",
+                                tint = onSurface.copy(alpha = 0.86f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SlimProgressTrack(
+                        progress = progress.displayProgress,
+                        activeColor = onSurface,
+                        trackColor = onSurface.copy(alpha = 0.22f),
+                        seekEnabled = progress.hasDuration,
+                        isScrubbing = progress.isScrubbing,
+                        onScrubChange = progress.onScrubChange,
+                        onScrubCommit = progress.onScrubCommit,
+                        onScrubCancel = progress.onScrubCancel,
+                        modifier = Modifier.fillMaxWidth().height(14.dp),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = progress.elapsedText,
@@ -424,29 +453,18 @@ internal fun CompactInlineMusicCard(
                                         if (progress.isScrubbing) {
                                             onSurface
                                         } else {
-                                            onSurface.copy(alpha = 0.86f)
+                                            onSurface.copy(alpha = 0.82f)
                                         },
                                     emphasized = progress.isScrubbing,
                                 ),
                             maxLines = 1,
-                        )
-                        SlimProgressTrack(
-                            progress = progress.displayProgress,
-                            activeColor = onSurface,
-                            trackColor = onSurface.copy(alpha = 0.22f),
-                            seekEnabled = progress.hasDuration,
-                            isScrubbing = progress.isScrubbing,
-                            onScrubChange = progress.onScrubChange,
-                            onScrubCommit = progress.onScrubCommit,
-                            onScrubCancel = progress.onScrubCancel,
-                            modifier = Modifier.weight(1f).height(20.dp),
                         )
                         if (progress.hasDuration) {
                             Text(
                                 text = progress.durationText,
                                 style =
                                     musicTimestampStyle(
-                                        color = onSurface.copy(alpha = 0.66f),
+                                        color = onSurface.copy(alpha = 0.64f),
                                         emphasized = false,
                                     ),
                                 maxLines = 1,
@@ -481,50 +499,6 @@ internal fun CompactInlineMusicCard(
                             }
                         }
                     }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                IconButton(onClick = onPrev, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        imageVector = Lucide.SkipBack,
-                        contentDescription = "Previous",
-                        tint = onSurface.copy(alpha = 0.86f),
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-                IconButton(
-                    onClick = onPlayPause,
-                    modifier =
-                        Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (hasGlow) {
-                                    artworkGlowColor.copy(alpha = 0.20f)
-                                } else {
-                                    onSurface.copy(alpha = 0.14f)
-                                },
-                            ),
-                ) {
-                    Icon(
-                        imageVector = if (music.isPlaying) Lucide.Pause else Lucide.Play,
-                        contentDescription = if (music.isPlaying) "Pause" else "Play",
-                        tint = onSurface,
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-                IconButton(onClick = onNext, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        imageVector = Lucide.SkipForward,
-                        contentDescription = "Next",
-                        tint = onSurface.copy(alpha = 0.86f),
-                        modifier = Modifier.size(21.dp),
-                    )
                 }
             }
         }

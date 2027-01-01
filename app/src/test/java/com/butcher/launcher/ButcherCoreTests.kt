@@ -18,11 +18,14 @@ import com.butcher.launcher.core.map.BahrainBounds
 import com.butcher.launcher.core.map.MAX_HOTSPOT_AUTO_UPDATE_MB
 import com.butcher.launcher.core.map.SpeedLimitSegment
 import com.butcher.launcher.core.map.boundsAround
+import com.butcher.launcher.core.map.buildPrefetchUrls
 import com.butcher.launcher.core.map.buildSpatialGrid
 import com.butcher.launcher.core.map.defaultSpeedLimitForHighway
+import com.butcher.launcher.core.map.isAutoUpdateRecentlyChecked
 import com.butcher.launcher.core.map.isWithinHotspotAutoUpdateBudget
 import com.butcher.launcher.core.map.parseMaxSpeedKmh
 import com.butcher.launcher.core.map.parseOverpassSegments
+import com.butcher.launcher.core.map.readUtf8BoundedOrNull
 import com.butcher.launcher.core.map.tilesInBounds
 import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ButcherSettings
@@ -39,7 +42,9 @@ import com.butcher.launcher.core.weather.PersistedForecast
 import com.butcher.launcher.core.weather.RegionalWeatherSource
 import com.butcher.launcher.core.weather.WeatherForecastEntry
 import com.butcher.launcher.core.weather.applyMetarBias
+import com.butcher.launcher.core.weather.applyMetarWindBias
 import com.butcher.launcher.core.weather.buildForecastSummary
+import com.butcher.launcher.core.weather.isWeatherCacheStale
 import com.butcher.launcher.core.weather.parseMetNorwayForecast7d
 import com.butcher.launcher.core.weather.resolveRegionalWeatherOrder
 import com.butcher.launcher.core.weather.resolveSnapshotFromForecast
@@ -71,6 +76,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.time.Instant
 import java.util.Locale
 
@@ -78,8 +84,8 @@ class ButcherCoreTests {
     @Test
     fun localeDefaultsResolveMetricAndImperialCorrectly() {
         val defaults = ButcherSettings()
-        assertFalse(defaults.resolveUseMph(Locale.US))
-        assertFalse(defaults.resolveUseFahrenheit(Locale.US))
+        assertFalse(defaults.resolveUseMph())
+        assertFalse(defaults.resolveUseFahrenheit())
         assertEquals(ThemePreset.OBSIDIAN_STEEL, defaults.themePreset)
         assertEquals(1, ThemePreset.entries.size)
         assertEquals(HudLayoutStyle.FLOATING_GLASS, defaults.hudLayout)
@@ -597,19 +603,37 @@ class ButcherCoreTests {
         assertEquals("Dusty", resolveWeatherVisual("dust_day").label)
         assertEquals(Lucide.CloudSnow, resolveWeatherVisual("snow_night").icon)
 
-        // Clear/cloudy skies switch to Wind icon + Windy label at 25+ km/h.
-        val windyClearNight = resolveWeatherVisual("clearsky_night", windSpeedKmh = 27.0)
+        // Clear/cloudy skies switch to Wind icon + Windy label at 24+ km/h (rounded to match display).
+        val windyClearNight = resolveWeatherVisual("clearsky_night", windSpeedKmh = 24.6)
         assertEquals(Lucide.Wind, windyClearNight.icon)
         assertEquals("Windy", windyClearNight.label)
 
-        val windyCloudyDay = resolveWeatherVisual("cloudy_day", windSpeedKmh = 25.0)
+        val windyCloudyDay = resolveWeatherVisual("cloudy_day", windSpeedKmh = 23.6)
         assertEquals(Lucide.Wind, windyCloudyDay.icon)
         assertEquals("Windy", windyCloudyDay.label)
 
-        // Below 25 km/h keeps normal day/night sky visual.
-        val calmNight = resolveWeatherVisual("clearsky_night", windSpeedKmh = 24.9)
+        // Below 24 km/h rounded keeps normal day/night sky visual.
+        val calmNight = resolveWeatherVisual("clearsky_night", windSpeedKmh = 23.4)
         assertEquals(Lucide.Moon, calmNight.icon)
         assertEquals("Clear", calmNight.label)
+
+        // METAR wind bias calibrates the next 4 hours smoothly so rollover slots stay accurate.
+        val t0 = Instant.parse("2027-01-01T17:30:00Z").toEpochMilli()
+        val hour = 3_600_000L
+        val windCalibrated =
+            applyMetarWindBias(
+                entries =
+                    listOf(
+                        WeatherForecastEntry(t0, 18.0, "clearsky_night", windSpeedKmh = 24.0),
+                        WeatherForecastEntry(t0 + hour, 18.0, "clearsky_night", windSpeedKmh = 24.0),
+                        WeatherForecastEntry(t0 + 6 * hour, 17.0, "clearsky_night", windSpeedKmh = 24.0),
+                    ),
+                metarWindKmh = 32.0,
+                nowEpochMs = t0,
+            )
+        assertEquals(32.0, windCalibrated[0].windSpeedKmh ?: 0.0, 0.05)
+        assertEquals(30.0, windCalibrated[1].windSpeedKmh ?: 0.0, 0.05)
+        assertEquals(24.0, windCalibrated[2].windSpeedKmh ?: 0.0, 0.05)
 
         // Weather dialog subtitle omits station/provider labels like "OBBI Live".
         val nowMs = 1_798_820_000_000L
@@ -627,6 +651,72 @@ class ButcherCoreTests {
         assertEquals(Lucide.CloudLightning, resolveWeatherVisual("thunderstorm_night", windSpeedKmh = 50.0).icon)
         assertEquals("Dusty", resolveWeatherVisual("dust_day", windSpeedKmh = 40.0).label)
         assertEquals("Foggy", resolveWeatherVisual("fog_night", windSpeedKmh = 35.0).label)
+    }
+
+    @Test
+    fun backwardsClockJumpInvalidatesStalenessAndCurrentHourPrefersClosestSlot() {
+        val t0 = Instant.parse("2027-01-01T20:18:00Z").toEpochMilli()
+        val hourStart = Instant.parse("2027-01-01T20:00:00Z").toEpochMilli()
+        val currentSlot = Instant.parse("2027-01-01T20:15:00Z").toEpochMilli()
+        val nextHour = Instant.parse("2027-01-01T21:00:00Z").toEpochMilli()
+
+        // Backwards clock jump must be treated as stale for both weather and map auto-updates.
+        assertTrue(isWeatherCacheStale(fetchedAtEpochMs = t0 + 600_000L, nowEpochMs = t0, intervalMs = 1_800_000L))
+        assertFalse(isWeatherCacheStale(fetchedAtEpochMs = t0 - 600_000L, nowEpochMs = t0, intervalMs = 1_800_000L))
+        assertFalse(
+            isAutoUpdateRecentlyChecked(
+                lastCheckedEpochMs = t0 + 600_000L,
+                nowEpochMs = t0,
+                intervalMs = 86_400_000L,
+            ),
+        )
+        assertTrue(
+            isAutoUpdateRecentlyChecked(
+                lastCheckedEpochMs = t0 - 600_000L,
+                nowEpochMs = t0,
+                intervalMs = 86_400_000L,
+            ),
+        )
+
+        // Current-hour bucket prefers the 20:15 live current reading over the stale 20:00 hourly slot.
+        val summary =
+            buildForecastSummary(
+                PersistedForecast(
+                    lat = 26.25,
+                    lon = 50.64,
+                    fetchedAtEpochMs = t0,
+                    entries =
+                        listOf(
+                            WeatherForecastEntry(hourStart, 18.0, "clearsky_night", windSpeedKmh = 20.0),
+                            WeatherForecastEntry(currentSlot, 19.0, "clearsky_night", windSpeedKmh = 32.0),
+                            WeatherForecastEntry(nextHour, 17.5, "clearsky_night", windSpeedKmh = 26.0),
+                        ),
+                ),
+                nowEpochMs = t0,
+            )
+        assertNotNull(summary)
+        assertEquals(2, summary?.hourly?.size)
+        assertEquals(currentSlot, summary?.hourly?.first()?.timeEpochMs)
+        assertEquals(32.0, summary?.hourly?.first()?.windSpeedKmh ?: 0.0, 0.01)
+
+        // Bounded UTF-8 Overpass reader rejects streams exceeding maxBytes cleanly.
+        val small = ByteArrayInputStream("{\"elements\":[]}".toByteArray(Charsets.UTF_8))
+        assertEquals("{\"elements\":[]}", readUtf8BoundedOrNull(small, maxBytes = 64))
+        val tooBig = ByteArrayInputStream(ByteArray(128) { 'a'.code.toByte() })
+        assertNull(readUtf8BoundedOrNull(tooBig, maxBytes = 64))
+
+        // Prefetch URLs keep sprites/glyphs/tiles and skip unused remote OpenFreeMap style JSONs.
+        val urls =
+            buildPrefetchUrls(
+                tileHost = "https://tiles.openfreemap.org",
+                tileTemplate = "https://tiles.openfreemap.org/planet/2026/{z}/{x}/{y}.pbf",
+                bounds = BahrainBounds,
+                minZoom = 0,
+                maxZoom = 2,
+            )
+        assertTrue(urls.none { "/styles/" in it })
+        assertTrue(urls.any { "/sprites/" in it })
+        assertTrue(urls.any { "/fonts/" in it })
     }
 
     @Test

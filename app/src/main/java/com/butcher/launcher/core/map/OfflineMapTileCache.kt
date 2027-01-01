@@ -21,7 +21,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -96,12 +95,11 @@ internal data class OfflineMapCacheMetadata(
     val bahrainCached: Boolean = false,
     val cachedRegions: Set<String> = emptySet(),
     val regionUpdatedEpochMs: Map<String, Long> = emptyMap(),
-    val customBounds: GeoBounds? = null,
     val lastCheckedEpochMs: Long = 0L,
     val lastUpdatedEpochMs: Long = 0L,
 ) {
     val hasCachedRegion: Boolean
-        get() = bahrainCached || cachedRegions.isNotEmpty() || customBounds != null
+        get() = bahrainCached || cachedRegions.isNotEmpty()
 }
 
 /** Result of fetching a remote OpenFreeMap `/planet` TileJSON into memory. */
@@ -300,19 +298,6 @@ internal class OfflineMapTileCache(
         if (!file.isFile) return OfflineMapCacheMetadata()
         return try {
             val root = Json.parseToJsonElement(file.readText(Charsets.UTF_8)).jsonObject
-            val boundsObj = root["customBounds"] as? JsonObject
-            val bounds =
-                boundsObj?.let { b ->
-                    val minLat = b["minLat"]?.jsonPrimitive?.doubleOrNull
-                    val maxLat = b["maxLat"]?.jsonPrimitive?.doubleOrNull
-                    val minLon = b["minLon"]?.jsonPrimitive?.doubleOrNull
-                    val maxLon = b["maxLon"]?.jsonPrimitive?.doubleOrNull
-                    if (minLat != null && maxLat != null && minLon != null && maxLon != null) {
-                        GeoBounds(minLat = minLat, maxLat = maxLat, minLon = minLon, maxLon = maxLon)
-                    } else {
-                        null
-                    }
-                }
             val rawRegions =
                 root["cachedRegions"]
                     ?.jsonArray
@@ -348,7 +333,6 @@ internal class OfflineMapTileCache(
                 bahrainCached = bahrainFlag,
                 cachedRegions = normalizedRegions,
                 regionUpdatedEpochMs = normalizedRegionTimestamps,
-                customBounds = bounds,
                 lastCheckedEpochMs = root["lastCheckedEpochMs"]?.jsonPrimitive?.longOrNull ?: 0L,
                 lastUpdatedEpochMs = lastUpdated,
             )
@@ -377,17 +361,6 @@ internal class OfflineMapTileCache(
                         meta.regionUpdatedEpochMs.forEach { (id, ts) -> put(id, ts) }
                     },
                 )
-                meta.customBounds?.let { b ->
-                    put(
-                        "customBounds",
-                        buildJsonObject {
-                            put("minLat", b.minLat)
-                            put("maxLat", b.maxLat)
-                            put("minLon", b.minLon)
-                            put("maxLon", b.maxLon)
-                        },
-                    )
-                }
                 put("lastCheckedEpochMs", meta.lastCheckedEpochMs)
                 put("lastUpdatedEpochMs", meta.lastUpdatedEpochMs)
             }.toString()
@@ -718,10 +691,6 @@ internal fun buildPrefetchUrls(
     val host = tileHost.trimEnd('/')
     val urls = ArrayList<String>(2048)
 
-    for (styleName in HOSTED_STYLE_NAMES) {
-        urls.add("$host/styles/$styleName")
-    }
-
     urls.add("$host/sprites/ofm_f384/ofm.json")
     urls.add("$host/sprites/ofm_f384/ofm.png")
     urls.add("$host/sprites/ofm_f384/ofm@2x.json")
@@ -743,15 +712,6 @@ internal fun buildPrefetchUrls(
 
     return urls
 }
-
-private val HOSTED_STYLE_NAMES =
-    listOf(
-        "positron",
-        "bright",
-        "liberty",
-        "dark",
-        "fiord",
-    )
 
 private val PREFETCH_FONTS =
     listOf(

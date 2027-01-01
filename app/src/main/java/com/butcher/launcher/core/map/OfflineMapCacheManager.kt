@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +28,15 @@ internal fun isWithinHotspotAutoUpdateBudget(
     estimatedMb: Int,
     maxAutoDownloadMb: Int?,
 ): Boolean = maxAutoDownloadMb == null || estimatedMb <= maxAutoDownloadMb
+
+internal fun isAutoUpdateRecentlyChecked(
+    lastCheckedEpochMs: Long,
+    nowEpochMs: Long,
+    intervalMs: Long = AUTO_UPDATE_INTERVAL_MS,
+): Boolean =
+    lastCheckedEpochMs > 0L &&
+        nowEpochMs >= lastCheckedEpochMs &&
+        nowEpochMs - lastCheckedEpochMs < intervalMs
 
 internal enum class MapCacheTarget {
     BAHRAIN,
@@ -114,10 +124,6 @@ internal class OfflineMapCacheManager private constructor(
         }
     }
 
-    fun cacheBahrain(tileHost: String) {
-        cacheGccCountry(tileHost = tileHost, region = GccRegion.BAHRAIN)
-    }
-
     fun cacheGccCountry(
         tileHost: String,
         region: GccRegion,
@@ -185,12 +191,16 @@ internal class OfflineMapCacheManager private constructor(
     }
 
     fun clear() {
+        val prevActive = activeJob
+        val prevAuto = autoUpdateJob
+        val prevSpeed = speedLimitJob
         cancel()
-        autoUpdateJob?.cancel()
         autoUpdateJob = null
-        speedLimitJob?.cancel()
         speedLimitJob = null
         scope.launch {
+            prevActive?.cancelAndJoin()
+            prevAuto?.cancelAndJoin()
+            prevSpeed?.cancelAndJoin()
             val empty = cache.clear()
             speedLimits.clear()
             speedLimitAutoFetchInFlight.set(false)
@@ -243,8 +253,10 @@ internal class OfflineMapCacheManager private constructor(
                         !force &&
                             !bypassCooldown &&
                             meta.tileHost == normalizedHost &&
-                            meta.lastCheckedEpochMs > 0L &&
-                            now - meta.lastCheckedEpochMs < AUTO_UPDATE_INTERVAL_MS
+                            isAutoUpdateRecentlyChecked(
+                                lastCheckedEpochMs = meta.lastCheckedEpochMs,
+                                nowEpochMs = now,
+                            )
                     if (recentlyChecked) return@launch
 
                     val remote = cache.fetchRemotePlanetOrNull(normalizedHost) ?: return@launch

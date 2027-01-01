@@ -5,9 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
-import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.getSystemService
 import com.butcher.launcher.core.common.ProcessSingleton
@@ -76,15 +76,17 @@ internal class MusicSessionRepository private constructor(
                 return@callbackFlow
             }
 
-            var watchedControllers: List<MediaController> = emptyList()
+            var watchedBindings: List<Pair<MediaController, MediaController.Callback>> = emptyList()
 
             fun emitPrimary() {
-                val primary = selectPrimary(watchedControllers)
+                val primary = selectPrimary(watchedBindings.map { it.first })
                 activeController = primary
                 trySend(snapshot(primary))
             }
 
-            val controllerCallback =
+            var rebindActiveSessions: (MediaSession.Token?) -> Unit = {}
+
+            fun createCallback(token: MediaSession.Token): MediaController.Callback =
                 object : MediaController.Callback() {
                     override fun onPlaybackStateChanged(state: PlaybackState?) {
                         emitPrimary()
@@ -93,26 +95,48 @@ internal class MusicSessionRepository private constructor(
                     override fun onMetadataChanged(metadata: MediaMetadata?) {
                         emitPrimary()
                     }
+
+                    override fun onSessionDestroyed() {
+                        rebindActiveSessions(token)
+                    }
                 }
 
             fun bindSessions(controllers: List<MediaController>?) {
-                watchedControllers.forEach {
+                watchedBindings.forEach { (controller, cb) ->
                     try {
-                        it.unregisterCallback(controllerCallback)
+                        controller.unregisterCallback(cb)
                     } catch (_: Exception) {
                         // Already unregistered.
                     }
                 }
                 val list = controllers.orEmpty()
-                watchedControllers = list
-                list.forEach {
-                    try {
-                        it.registerCallback(controllerCallback)
-                    } catch (_: Exception) {
-                        // Session released concurrently.
+                watchedBindings =
+                    list.mapNotNull { controller ->
+                        val cb = createCallback(controller.sessionToken)
+                        try {
+                            controller.registerCallback(cb)
+                            controller to cb
+                        } catch (_: Exception) {
+                            // Session released concurrently.
+                            null
+                        }
                     }
-                }
                 emitPrimary()
+            }
+
+            rebindActiveSessions = { destroyedToken ->
+                try {
+                    val active =
+                        manager
+                            .getActiveSessions(listenerComponent)
+                            .filter { destroyedToken == null || it.sessionToken != destroyedToken }
+                    bindSessions(active)
+                } catch (_: SecurityException) {
+                    activeController = null
+                    trySend(MusicState(hasListenerPermission = false))
+                } catch (_: Exception) {
+                    bindSessions(emptyList())
+                }
             }
 
             val sessionsListener =
@@ -129,14 +153,14 @@ internal class MusicSessionRepository private constructor(
             }
 
             awaitClose {
-                watchedControllers.forEach {
+                watchedBindings.forEach { (controller, cb) ->
                     try {
-                        it.unregisterCallback(controllerCallback)
+                        controller.unregisterCallback(cb)
                     } catch (_: Exception) {
                         // Already unregistered.
                     }
                 }
-                watchedControllers = emptyList()
+                watchedBindings = emptyList()
                 activeController = null
                 try {
                     manager.removeOnActiveSessionsChangedListener(sessionsListener)
@@ -202,43 +226,6 @@ internal class MusicSessionRepository private constructor(
                     positionMs.coerceAtLeast(0L)
                 }
             ctrl.transportControls.seekTo(clamped)
-        } catch (_: Exception) {
-            // Media session closed concurrently.
-        }
-    }
-
-    fun seekBy(deltaMs: Long) {
-        val ctrl = resolveActiveController() ?: return
-        try {
-            val playback = ctrl.playbackState
-            val durationMs = ctrl.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-            if (playback != null && playback.position >= 0L) {
-                val basePos = playback.position
-                val isPlaying =
-                    playback.state == PlaybackState.STATE_PLAYING ||
-                        playback.state == PlaybackState.STATE_BUFFERING
-                val elapsed =
-                    if (isPlaying && playback.lastPositionUpdateTime > 0L) {
-                        (
-                            (SystemClock.elapsedRealtime() - playback.lastPositionUpdateTime).coerceAtLeast(0L) *
-                                playback.playbackSpeed
-                        ).toLong()
-                    } else {
-                        0L
-                    }
-                val livePos = basePos + elapsed
-                val target =
-                    if (durationMs > 0L) {
-                        (livePos + deltaMs).coerceIn(0L, durationMs)
-                    } else {
-                        (livePos + deltaMs).coerceAtLeast(0L)
-                    }
-                ctrl.transportControls.seekTo(target)
-            } else if (deltaMs >= 0L) {
-                ctrl.transportControls.fastForward()
-            } else {
-                ctrl.transportControls.rewind()
-            }
         } catch (_: Exception) {
             // Media session closed concurrently.
         }

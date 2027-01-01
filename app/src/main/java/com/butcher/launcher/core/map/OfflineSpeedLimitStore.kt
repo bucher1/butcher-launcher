@@ -19,11 +19,11 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.Dns
 import okhttp3.FormBody
 import okhttp3.Request
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.Inet4Address
+import java.io.InputStream
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -51,7 +51,7 @@ private const val MAX_BEARING_DIFF_DEG = 55.0
 private const val METERS_PER_DEG_LAT = 111_320.0
 private const val MPH_TO_KMH = 1.60934
 private const val INNER_STREET_FALLBACK_KMH = 50
-private const val MAX_OVERPASS_JSON_CHARS = 15_000_000
+private const val MAX_OVERPASS_JSON_BYTES = 15_000_000
 
 internal const val REGION_BAHRAIN = "bahrain"
 internal const val REGION_CUSTOM = "custom"
@@ -73,15 +73,9 @@ internal data class SpeedLimitSegment(
 internal class OfflineSpeedLimitStore(
     private val storageDir: File,
 ) {
-    private val ipv4FirstDns =
-        Dns { hostname ->
-            Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
-        }
-
     private val httpClient =
         HttpClients.plain
             .newBuilder()
-            .dns(ipv4FirstDns)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .callTimeout(30, TimeUnit.SECONDS)
@@ -170,51 +164,6 @@ internal class OfflineSpeedLimitStore(
     }
 
     /**
-     * Snap a raw GPS coordinate onto the centerline of the nearest road segment
-     * within 25 m (preferring segments aligned with [bearingDeg]) so the car chevron
-     * sits cleanly on the road rather than drifting to the shoulder.
-     */
-    fun snapToNearestRoad(
-        latitude: Double,
-        longitude: Double,
-        bearingDeg: Float? = null,
-    ): Pair<Double, Double>? {
-        val currentGrid = grid
-        if (currentGrid.isEmpty()) return null
-        val cellLat = cellIndex(latitude)
-        val cellLon = cellIndex(longitude)
-        val cosLat = cos(Math.toRadians(latitude)).coerceAtLeast(0.1)
-        val maxSnapMeters = 25.0
-
-        var bestAligned: Pair<Double, Double>? = null
-        var bestAlignedDist = maxSnapMeters
-        var bestAny: Pair<Double, Double>? = null
-        var bestAnyDist = maxSnapMeters
-
-        for (dLat in -1..1) {
-            for (dLon in -1..1) {
-                val bucket = currentGrid[cellKey(cellLat + dLat, cellLon + dLon)] ?: continue
-                for (seg in bucket) {
-                    val (dist, snappedLat, snappedLon) = projectPointOntoSegment(latitude, longitude, seg, cosLat)
-                    if (dist >= maxSnapMeters) continue
-                    if (dist < bestAnyDist) {
-                        bestAnyDist = dist
-                        bestAny = snappedLat to snappedLon
-                    }
-                    if (bearingDeg != null && dist < bestAlignedDist) {
-                        val segBearing = segmentBearingDeg(seg, cosLat)
-                        if (bidirectionalAngleDiff(bearingDeg.toDouble(), segBearing) <= MAX_BEARING_DIFF_DEG) {
-                            bestAlignedDist = dist
-                            bestAligned = snappedLat to snappedLon
-                        }
-                    }
-                }
-            }
-        }
-        return bestAligned ?: bestAny
-    }
-
-    /**
      * Download all `maxspeed`-tagged roads within [bounds] from Overpass API
      * and save them under [regionKey] without overwriting other cached regions.
      */
@@ -257,11 +206,17 @@ internal class OfflineSpeedLimitStore(
                             Log.w(TAG, "Overpass refresh HTTP ${response.code} ($url)")
                             return@use
                         }
-                        val raw = response.body.string()
-                        if (raw.length > MAX_OVERPASS_JSON_CHARS) {
-                            Log.w(TAG, "Overpass payload too large (${raw.length} chars), skipping ($url)")
+                        val declaredLen = response.body.contentLength()
+                        if (declaredLen > MAX_OVERPASS_JSON_BYTES) {
+                            Log.w(TAG, "Overpass payload too large ($declaredLen bytes), skipping ($url)")
                             return@use
                         }
+                        val raw =
+                            readUtf8BoundedOrNull(response.body.byteStream(), MAX_OVERPASS_JSON_BYTES)
+                                ?: run {
+                                    Log.w(TAG, "Overpass stream exceeded $MAX_OVERPASS_JSON_BYTES bytes ($url)")
+                                    return@use
+                                }
                         val segments = parseOverpassSegments(raw)
                         if (segments.isEmpty()) return@use
                         val safeKey = sanitizeRegionKey(regionKey)
@@ -477,23 +432,21 @@ private fun cellKey(
     lonCell: Int,
 ): Long = (latCell.toLong() shl 32) or (lonCell.toLong() and 0xFFFF_FFFFL)
 
-private fun projectPointOntoSegment(
-    lat: Double,
-    lon: Double,
-    seg: SpeedLimitSegment,
-    cosLat: Double,
-): Triple<Double, Double, Double> {
-    val px = (lon - seg.lon1) * METERS_PER_DEG_LAT * cosLat
-    val py = (lat - seg.lat1) * METERS_PER_DEG_LAT
-    val dx = (seg.lon2 - seg.lon1) * METERS_PER_DEG_LAT * cosLat
-    val dy = (seg.lat2 - seg.lat1) * METERS_PER_DEG_LAT
-    val lenSq = dx * dx + dy * dy
-    if (lenSq <= 1e-6) return Triple(hypot(px, py), seg.lat1, seg.lon1)
-    val t = ((px * dx + py * dy) / lenSq).coerceIn(0.0, 1.0)
-    val dist = hypot(px - t * dx, py - t * dy)
-    val snappedLat = seg.lat1 + t * (seg.lat2 - seg.lat1)
-    val snappedLon = seg.lon1 + t * (seg.lon2 - seg.lon1)
-    return Triple(dist, snappedLat, snappedLon)
+internal fun readUtf8BoundedOrNull(
+    stream: InputStream,
+    maxBytes: Int,
+): String? {
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(16 * 1024)
+    var total = 0
+    while (true) {
+        val read = stream.read(buf)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) return null
+        out.write(buf, 0, read)
+    }
+    return out.toString(Charsets.UTF_8)
 }
 
 private fun pointToSegmentMeters(

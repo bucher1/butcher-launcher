@@ -103,7 +103,6 @@ internal fun rememberClockDisplayParts(
 @Composable
 internal fun UnifiedDraggableDock(
     dockItems: List<DockItem>,
-    monochromeIcons: Boolean,
     hazeState: HazeState,
     onLaunchApp: (AppEntry) -> Unit,
     onLaunchShortcut: (DockShortcutKind) -> Unit,
@@ -317,7 +316,6 @@ internal fun UnifiedDraggableDock(
             ) {
                 UnifiedDockItemIcon(
                     item = item,
-                    monochromeIcons = monochromeIcons,
                     iconSize = iconSize,
                 )
             }
@@ -346,7 +344,6 @@ internal fun UnifiedDraggableDock(
 @Composable
 private fun UnifiedDockItemIcon(
     item: DockItem,
-    monochromeIcons: Boolean,
     iconSize: Dp = 24.dp,
 ) {
     val iconTint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
@@ -400,33 +397,7 @@ internal fun SpeedLimitBadge(
     speedLimit: Int,
     modifier: Modifier = Modifier,
     size: Dp = 38.dp,
-    minimalist: Boolean = false,
 ) {
-    if (minimalist) {
-        val textColor = MaterialTheme.colorScheme.onSurface
-        Box(
-            modifier =
-                modifier
-                    .size(size)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.50f))
-                    .border(1.6.dp, textColor.copy(alpha = 0.72f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = speedLimit.toString(),
-                style =
-                    TextStyle(
-                        fontSize = (size.value * 0.36f).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                color = textColor,
-            )
-        }
-        return
-    }
-
     Box(
         modifier =
             modifier

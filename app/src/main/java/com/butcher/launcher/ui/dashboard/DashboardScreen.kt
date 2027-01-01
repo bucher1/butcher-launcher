@@ -142,7 +142,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val MAP_CONTROLS_HIDE_MS = 6_000L
-internal const val WINDY_THRESHOLD_KMH = 25.0
+internal const val WINDY_THRESHOLD_KMH = 24
 
 @Composable
 internal fun DashboardScreen(
@@ -165,7 +165,6 @@ internal fun DashboardScreen(
     onMusicNext: () -> Unit,
     onMusicPrev: () -> Unit,
     onMusicSeek: (Long) -> Unit,
-    onMusicSeekBy: (Long) -> Unit,
     onOpenMediaAccessSettings: () -> Unit,
     onRequestLocationPermission: () -> Unit,
     onCacheGccCountry: (GccRegion) -> Unit,
@@ -255,13 +254,16 @@ internal fun DashboardScreen(
         recenterNonce++
     }
     val onToggleNorthUp: () -> Unit = {
+        mapTouchNonce++
         onUpdateSettings { it.copy(northUp = !it.northUp) }
     }
     val onZoomIn: () -> Unit = {
+        mapTouchNonce++
         val next = (state.settings.mapZoom + manualZoomOffset + 0.5f).coerceAtMost(18.5f)
         manualZoomOffset = next - state.settings.mapZoom
     }
     val onZoomOut: () -> Unit = {
+        mapTouchNonce++
         val next = (state.settings.mapZoom + manualZoomOffset - 0.5f).coerceAtLeast(12f)
         manualZoomOffset = next - state.settings.mapZoom
     }
@@ -855,7 +857,6 @@ internal fun SplitMediaDockCard(
         ) {
             UnifiedDraggableDock(
                 dockItems = state.dockItems,
-                monochromeIcons = true,
                 hazeState = hazeState,
                 onLaunchApp = onLaunchApp,
                 onLaunchShortcut = onLaunchShortcut,
@@ -1653,7 +1654,8 @@ internal fun resolveWeatherVisual(
             "day" in code -> false
             else -> isNightFallback
         }
-    val isWindy = windSpeedKmh != null && windSpeedKmh.isFinite() && windSpeedKmh >= WINDY_THRESHOLD_KMH
+    val isWindy =
+        windSpeedKmh != null && windSpeedKmh.isFinite() && windSpeedKmh.roundToInt() >= WINDY_THRESHOLD_KMH
     return when {
         "thunder" in code -> {
             WeatherVisualSpec(Lucide.CloudLightning, "Storm", Color(0xFFFCD34D))
@@ -1748,9 +1750,3 @@ internal fun resolveWeatherVisual(
         }
     }
 }
-
-internal fun weatherSymbolIcon(
-    symbolCode: String,
-    isNightFallback: Boolean = false,
-    windSpeedKmh: Double? = null,
-): ImageVector = resolveWeatherVisual(symbolCode, isNightFallback, windSpeedKmh).icon

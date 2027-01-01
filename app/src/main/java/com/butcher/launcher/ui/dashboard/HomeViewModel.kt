@@ -33,7 +33,6 @@ import com.butcher.launcher.core.music.MusicSessionRepository
 import com.butcher.launcher.core.music.MusicState
 import com.butcher.launcher.core.settings.ButcherSettings
 import com.butcher.launcher.core.settings.ButcherSettingsRepository
-import com.butcher.launcher.core.settings.SavedLocation
 import com.butcher.launcher.core.weather.WeatherForecastSummary
 import com.butcher.launcher.core.weather.WeatherRepository
 import com.butcher.launcher.core.weather.WeatherSnapshot
@@ -62,7 +61,6 @@ private const val STALE_SPEED_TIMEOUT_MS = 1_100L
 private const val RESUME_SPEED_GRACE_MS = 2_500L
 private const val STALE_SPEED_CHECK_MS = 200L
 private const val LIVE_GPS_LOSS_TIMEOUT_MS = 12_000L
-private const val SAVE_LOCATION_DELTA_DEG = 0.0005
 internal const val AUTO_ZOOM_HOLD_IN_MS = 2_500L
 
 internal data class AutoSyncStatus(
@@ -160,12 +158,6 @@ internal class HomeViewModel(
     private val isDefaultHomeLauncherState = MutableStateFlow(appsRepo.isDefaultHomeLauncher())
     private val showFirstLaunchOnboardingState = MutableStateFlow(false)
     private val firstLaunchEvaluated = AtomicBoolean(settingsRepo.isFirstLaunchCompletedSync())
-
-    @Volatile
-    private var lastSavedLat: Double = Double.NaN
-
-    @Volatile
-    private var lastSavedLon: Double = Double.NaN
 
     @Volatile
     private var lastForegroundResumeElapsedMs: Long = 0L
@@ -293,19 +285,6 @@ internal class HomeViewModel(
         viewModelScope.launch {
             weatherRepo.preload()
             refreshWeatherFromOfflineCache(TrustedClock.nowEpochMs())
-            if (speedTelemetryState.value.location == null) {
-                settingsRepo.readLastLocation()?.let { saved ->
-                    val restored =
-                        Location("saved").apply {
-                            latitude = saved.latitude
-                            longitude = saved.longitude
-                            bearing = saved.bearingDeg
-                        }
-                    lastSavedLat = saved.latitude
-                    lastSavedLon = saved.longitude
-                    speedTelemetryState.value = speedTelemetryState.value.copy(location = restored)
-                }
-            }
         }
         viewModelScope.launch {
             isForeground
@@ -427,9 +406,8 @@ internal class HomeViewModel(
                         hasLiveGpsFix = stillLiveGps,
                         liveGpsFixElapsedMs = if (stillLiveGps) nextLiveGpsElapsedMs else 0L,
                     )
-                persistLastLocationIfMoved(displayFix)
                 val net = networkState.value
-                if (net.online) {
+                if (isForeground.value && net.online) {
                     val unlimitedAllowed =
                         net.isUnmeteredWifi || latestSettingsState.value.allowMeteredDownloads
                     mapCacheManager.ensureSpeedLimitsAroundOnce(fix.latitude, fix.longitude)
@@ -519,25 +497,6 @@ internal class HomeViewModel(
             }
         snap?.let { weatherState.value = it }
         summary?.let { weatherForecastState.value = it }
-    }
-
-    private fun persistLastLocationIfMoved(fix: Location) {
-        val moved =
-            lastSavedLat.isNaN() ||
-                abs(fix.latitude - lastSavedLat) > SAVE_LOCATION_DELTA_DEG ||
-                abs(fix.longitude - lastSavedLon) > SAVE_LOCATION_DELTA_DEG
-        if (!moved) return
-        lastSavedLat = fix.latitude
-        lastSavedLon = fix.longitude
-        viewModelScope.launch {
-            settingsRepo.saveLastLocation(
-                SavedLocation(
-                    latitude = fix.latitude,
-                    longitude = fix.longitude,
-                    bearingDeg = if (fix.hasBearing()) fix.bearing else 0f,
-                ),
-            )
-        }
     }
 
     private val weatherUiFlow =
@@ -654,14 +613,8 @@ internal class HomeViewModel(
             }
         } else {
             speedTelemetryState.value.location?.let { fix ->
-                viewModelScope.launch {
-                    settingsRepo.saveLastLocation(
-                        SavedLocation(
-                            latitude = fix.latitude,
-                            longitude = fix.longitude,
-                            bearingDeg = if (fix.hasBearing()) fix.bearing else 0f,
-                        ),
-                    )
+                viewModelScope.launch(Dispatchers.IO) {
+                    locationRepo.persistLocationNow(fix)
                 }
             }
         }
@@ -723,6 +676,7 @@ internal class HomeViewModel(
     fun resetAllSettings() {
         viewModelScope.launch {
             settingsRepo.resetAll()
+            latestSettingsState.value = ButcherSettings(onboardingCompleted = true)
         }
     }
 

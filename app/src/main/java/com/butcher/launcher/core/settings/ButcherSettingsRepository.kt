@@ -5,7 +5,6 @@ import androidx.core.content.edit
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -15,7 +14,6 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.butcher.launcher.core.common.ProcessSingleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
@@ -58,7 +56,6 @@ internal class ButcherSettingsRepository private constructor(
         dataStore.edit { prefs ->
             val next = transform(fromPreferences(prefs))
             saved = next
-            prefs[KEY_THEME_MODE] = ThemeMode.DARK.name
             prefs[KEY_THEME_PRESET] = next.themePreset.name
             prefs[KEY_HUD_LAYOUT] = next.hudLayout.name
             prefs[KEY_SPEED_UNIT] = next.speedUnit.name
@@ -90,7 +87,6 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_HIDDEN_PACKAGES] = next.hiddenPackages
             prefs[KEY_ALLOW_METERED] = next.allowMeteredDownloads
             prefs[KEY_ONBOARDING_COMPLETED] = next.onboardingCompleted
-            prefs[KEY_CACHE_RADIUS_KM] = next.cacheRadiusKm.coerceIn(10, 150)
             prefs[KEY_SCALE_OVERALL] = safeFloat(next.overallUiScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
             prefs[KEY_SCALE_STATUS] = safeFloat(next.statusBarScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
             prefs[KEY_SCALE_SPEED] = safeFloat(next.speedometerScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
@@ -102,35 +98,11 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_GLASS_BLUR_DP] = safeFloat(next.glassBlurDp, 18f, 0f, 30f)
             prefs[KEY_CARD_CORNER_RADIUS_DP] = safeFloat(next.cardCornerRadiusDp, 12f, 8f, 26f)
             prefs[KEY_MAP_STYLE_PRESET] = next.mapStylePreset.name
-            prefs[KEY_HUD_BAR_STYLE] = next.hudBarStyle.name
             prefs[KEY_SPEEDOMETER_STYLE] = next.speedometerStyle.name
-            prefs[KEY_VEHICLE_ICON_STYLE] = next.vehicleIconStyle.name
             prefs[KEY_STATUS_BAR_STYLE] = next.statusBarStyle.name
             prefs[KEY_STATUS_FONT_STYLE] = next.statusFontStyle.name
         }
         return saved
-    }
-
-    suspend fun saveLastLocation(location: SavedLocation) {
-        if (!location.latitude.isFinite() || !location.longitude.isFinite()) return
-        dataStore.edit { prefs ->
-            prefs[KEY_LAST_LAT] = location.latitude
-            prefs[KEY_LAST_LON] = location.longitude
-            prefs[KEY_LAST_BEARING] = location.bearingDeg.takeIf { it.isFinite() } ?: 0f
-        }
-    }
-
-    suspend fun readLastLocation(): SavedLocation? {
-        val prefs =
-            try {
-                dataStore.data.first()
-            } catch (_: Exception) {
-                return null
-            }
-        val lat = prefs[KEY_LAST_LAT]?.takeIf { it.isFinite() } ?: return null
-        val lon = prefs[KEY_LAST_LON]?.takeIf { it.isFinite() } ?: return null
-        val bearing = prefs[KEY_LAST_BEARING]?.takeIf { it.isFinite() } ?: 0f
-        return SavedLocation(latitude = lat, longitude = lon, bearingDeg = bearing)
     }
 
     suspend fun resetAll() {
@@ -148,7 +120,6 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_MUSIC_AUTO_HIDE_SECONDS]?.coerceIn(0, MAX_MUSIC_AUTO_HIDE_SECONDS)
                 ?: if (legacyAutoHide == false) 0 else defaults.musicAutoHideSeconds
         return ButcherSettings(
-            themeMode = ThemeMode.DARK,
             themePreset = enumOrDefault(prefs[KEY_THEME_PRESET], defaults.themePreset),
             hudLayout = enumOrDefault(prefs[KEY_HUD_LAYOUT], defaults.hudLayout),
             speedUnit = enumOrDefault(prefs[KEY_SPEED_UNIT], defaults.speedUnit),
@@ -182,7 +153,6 @@ internal class ButcherSettingsRepository private constructor(
             hiddenPackages = prefs[KEY_HIDDEN_PACKAGES] ?: defaults.hiddenPackages,
             allowMeteredDownloads = prefs[KEY_ALLOW_METERED] ?: defaults.allowMeteredDownloads,
             onboardingCompleted = resolveOnboardingCompleted(prefs, defaults.onboardingCompleted),
-            cacheRadiusKm = (prefs[KEY_CACHE_RADIUS_KM] ?: defaults.cacheRadiusKm).coerceIn(10, 150),
             overallUiScale =
                 safeFloat(prefs[KEY_SCALE_OVERALL], defaults.overallUiScale, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE),
             statusBarScale =
@@ -198,9 +168,7 @@ internal class ButcherSettingsRepository private constructor(
             glassBlurDp = safeFloat(prefs[KEY_GLASS_BLUR_DP], defaults.glassBlurDp, 0f, 30f),
             cardCornerRadiusDp = safeFloat(prefs[KEY_CARD_CORNER_RADIUS_DP], defaults.cardCornerRadiusDp, 8f, 26f),
             mapStylePreset = enumOrDefault(prefs[KEY_MAP_STYLE_PRESET], defaults.mapStylePreset),
-            hudBarStyle = enumOrDefault(prefs[KEY_HUD_BAR_STYLE], defaults.hudBarStyle),
             speedometerStyle = enumOrDefault(prefs[KEY_SPEEDOMETER_STYLE], defaults.speedometerStyle),
-            vehicleIconStyle = enumOrDefault(prefs[KEY_VEHICLE_ICON_STYLE], defaults.vehicleIconStyle),
             statusBarStyle = enumOrDefault(prefs[KEY_STATUS_BAR_STYLE], defaults.statusBarStyle),
             statusFontStyle = enumOrDefault(prefs[KEY_STATUS_FONT_STYLE], defaults.statusFontStyle),
         )
@@ -246,7 +214,6 @@ internal class ButcherSettingsRepository private constructor(
     companion object {
         private const val INSTALL_STATE_PREFS = "butcher_install_state"
         private const val KEY_FIRST_LAUNCH_COMPLETED = "first_launch_setup_completed"
-        private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_THEME_PRESET = stringPreferencesKey("theme_preset")
         private val KEY_HUD_LAYOUT = stringPreferencesKey("hud_layout")
         private val KEY_SPEED_UNIT = stringPreferencesKey("speed_unit")
@@ -278,7 +245,6 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_HIDDEN_PACKAGES = stringSetPreferencesKey("hidden_packages")
         private val KEY_ALLOW_METERED = booleanPreferencesKey("allow_metered_downloads")
         private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
-        private val KEY_CACHE_RADIUS_KM = intPreferencesKey("cache_radius_km")
         private val KEY_SCALE_OVERALL = floatPreferencesKey("scale_overall_ui")
         private val KEY_SCALE_STATUS = floatPreferencesKey("scale_status_bar")
         private val KEY_SCALE_SPEED = floatPreferencesKey("scale_speedometer")
@@ -290,14 +256,9 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_GLASS_BLUR_DP = floatPreferencesKey("glass_blur_dp")
         private val KEY_CARD_CORNER_RADIUS_DP = floatPreferencesKey("card_corner_radius_dp")
         private val KEY_MAP_STYLE_PRESET = stringPreferencesKey("map_style_preset")
-        private val KEY_HUD_BAR_STYLE = stringPreferencesKey("hud_bar_style")
         private val KEY_SPEEDOMETER_STYLE = stringPreferencesKey("speedometer_style")
-        private val KEY_VEHICLE_ICON_STYLE = stringPreferencesKey("vehicle_icon_style")
         private val KEY_STATUS_BAR_STYLE = stringPreferencesKey("status_bar_style")
         private val KEY_STATUS_FONT_STYLE = stringPreferencesKey("status_font_style")
-        private val KEY_LAST_LAT = doublePreferencesKey("last_known_lat")
-        private val KEY_LAST_LON = doublePreferencesKey("last_known_lon")
-        private val KEY_LAST_BEARING = floatPreferencesKey("last_known_bearing")
 
         private val holder = ProcessSingleton(::ButcherSettingsRepository)
 
