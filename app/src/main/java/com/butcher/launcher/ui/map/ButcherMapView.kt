@@ -60,7 +60,17 @@ private const val FEMTO_DARK_STYLE_URL = "$APPASSETS_ORIGIN/assets/map/femto-dar
 private const val MARKER_POS_PERCENT = 24f
 private const val BOTTOM_SAFE_FRACTION = 0.08f
 private const val MAX_FATAL_RELOADS = 2
+private const val LOW_FPS_MEDIAN_FRAME_MS = 50
+private const val LOW_FPS_CONSECUTIVE_BURSTS = 2
 private val BROWSER_SCHEMES = setOf("http", "https")
+
+internal fun parseFrameMedianMs(detail: String): Int? =
+    detail
+        .split(',')
+        .firstOrNull { it.trim().startsWith("median=") }
+        ?.substringAfter('=')
+        ?.trim()
+        ?.toIntOrNull()
 
 internal data class MapCameraParams(
     val zoom: Float,
@@ -104,6 +114,8 @@ internal fun ButcherMapView(
     var pageLoaded by remember { mutableStateOf(false) }
     var rendererGeneration by remember { mutableIntStateOf(0) }
     var fatalReloadCount by remember { mutableIntStateOf(0) }
+    var lowFpsBuildingsThrottled by remember { mutableStateOf(false) }
+    var consecutiveSlowBursts by remember { mutableIntStateOf(0) }
     var lastHandledRecenterNonce by remember { mutableIntStateOf(recenterNonce) }
     var lastHandledClockSyncNonce by remember { mutableIntStateOf(clockSyncNonce) }
 
@@ -125,6 +137,8 @@ internal fun ButcherMapView(
     val styleKey = "${themeSpec.preset.name}:${mapStylePreset.name}:$styleUrl"
     val cursorSpeedFactor =
         (((speedMps * 3.6f - 30f) / 90f).coerceIn(0f, 1f) * 20f).roundToInt() / 20f
+    val quantizedSpeedMps =
+        if (speedMps.isFinite() && speedMps >= 0f) (speedMps * 2f).roundToInt() / 2f else 0f
     val currentMarkerColor by rememberUpdatedState(markerColor)
     val currentBottomSafe by rememberUpdatedState(bottomSafeFraction)
     val currentLeftSafe by rememberUpdatedState(leftSafeFraction)
@@ -234,11 +248,17 @@ internal fun ButcherMapView(
         view.evaluateJavascript(script, null)
     }
 
-    LaunchedEffect(pageLoaded, camera.show3dBuildings, buildingColor, webViewRef) {
+    LaunchedEffect(camera.show3dBuildings) {
+        lowFpsBuildingsThrottled = false
+        consecutiveSlowBursts = 0
+    }
+
+    val effectiveShow3dBuildings = camera.show3dBuildings && !lowFpsBuildingsThrottled
+    LaunchedEffect(pageLoaded, effectiveShow3dBuildings, buildingColor, webViewRef) {
         val view = webViewRef ?: return@LaunchedEffect
         if (!pageLoaded) return@LaunchedEffect
         view.evaluateJavascript(
-            "window.setFeatures && window.setFeatures(${camera.show3dBuildings}, false, '$buildingColor')",
+            "window.setFeatures && window.setFeatures($effectiveShow3dBuildings, false, '$buildingColor')",
             null,
         )
     }
@@ -252,11 +272,12 @@ internal fun ButcherMapView(
         )
     }
 
-    LaunchedEffect(pageLoaded, cursorSpeedFactor, webViewRef) {
+    LaunchedEffect(pageLoaded, cursorSpeedFactor, quantizedSpeedMps, webViewRef) {
         val view = webViewRef ?: return@LaunchedEffect
         if (!pageLoaded) return@LaunchedEffect
         view.evaluateJavascript(
-            "window.setCursorSpeed && window.setCursorSpeed($cursorSpeedFactor)",
+            "window.setCursorSpeed && window.setCursorSpeed($cursorSpeedFactor);" +
+                "window.setSpeedMps && window.setSpeedMps($quantizedSpeedMps)",
             null,
         )
     }
@@ -334,6 +355,21 @@ internal fun ButcherMapView(
                             },
                             onMapReady = {
                                 mainHandler.post { fatalReloadCount = 0 }
+                            },
+                            onFrameSample = { detail ->
+                                val medianMs = parseFrameMedianMs(detail) ?: return@ButcherMapBridge
+                                mainHandler.post {
+                                    if (!currentCamera.show3dBuildings || lowFpsBuildingsThrottled) return@post
+                                    if (medianMs > LOW_FPS_MEDIAN_FRAME_MS) {
+                                        consecutiveSlowBursts++
+                                        if (consecutiveSlowBursts >= LOW_FPS_CONSECUTIVE_BURSTS) {
+                                            Log.w(TAG, "Low WebGL FPS (median=${medianMs}ms), throttling 3D buildings")
+                                            lowFpsBuildingsThrottled = true
+                                        }
+                                    } else {
+                                        consecutiveSlowBursts = 0
+                                    }
+                                }
                             },
                             onFatalError = { detail ->
                                 mainHandler.post {
@@ -432,6 +468,7 @@ private class ButcherMapBridge(
     private val onFollow: (Boolean) -> Unit,
     private val onBearing: (Float) -> Unit,
     private val onMapReady: () -> Unit,
+    private val onFrameSample: (String) -> Unit,
     private val onFatalError: (String) -> Unit,
 ) {
     @JavascriptInterface
@@ -459,6 +496,10 @@ private class ButcherMapBridge(
 
             "ready", "tile" -> {
                 onMapReady()
+            }
+
+            "frames" -> {
+                onFrameSample(detail)
             }
 
             "fatal" -> {

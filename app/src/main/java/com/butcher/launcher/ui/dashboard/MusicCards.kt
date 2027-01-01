@@ -5,12 +5,18 @@ import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,6 +63,7 @@ import com.butcher.launcher.core.music.MusicState
 import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.ui.theme.LocalButcherGlassConfig
 import com.butcher.launcher.ui.theme.butcherGlass
+import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Music
 import com.composables.icons.lucide.Pause
@@ -67,14 +74,15 @@ import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import kotlin.math.roundToLong
 
-private val MUSIC_CARD_WIDTH = 488.dp
-private val MUSIC_CARD_HEIGHT = 92.dp
+private val MUSIC_CARD_WIDTH = 436.dp
+private val MUSIC_CARD_HEIGHT = 98.dp
 
 private data class LiveTrackProgress(
     val hasDuration: Boolean,
     val displayProgress: Float,
     val elapsedText: String,
     val durationText: String,
+    val remainingText: String,
     val isScrubbing: Boolean,
     val onScrubChange: (Float) -> Unit,
     val onScrubCommit: (Float) -> Unit,
@@ -123,11 +131,13 @@ private fun rememberLiveTrackProgress(
             currentPosMs
         }
 
+    val remainingMs = (music.durationMs - displayPosMs).coerceAtLeast(0L)
     return LiveTrackProgress(
         hasDuration = hasDuration,
         displayProgress = displayProgress,
         elapsedText = formatSongTime(displayPosMs),
         durationText = if (hasDuration) formatSongTime(music.durationMs) else "LIVE",
+        remainingText = if (hasDuration) "-${formatSongTime(remainingMs)}" else "LIVE",
         isScrubbing = scrubFraction != null,
         onScrubChange = { frac -> scrubFraction = frac },
         onScrubCommit = { frac ->
@@ -165,8 +175,8 @@ private fun musicTitleStyle(
 ): TextStyle =
     TextStyle(
         fontFamily = FontFamily.Default,
-        fontSize = 16.sp,
-        lineHeight = if (isArabic) 20.sp else 19.sp,
+        fontSize = 18.sp,
+        lineHeight = if (isArabic) 23.sp else 21.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.sp,
         color = color,
@@ -182,8 +192,8 @@ private fun musicArtistStyle(
 ): TextStyle =
     TextStyle(
         fontFamily = FontFamily.Default,
-        fontSize = 12.5.sp,
-        lineHeight = if (isArabic) 16.sp else 15.sp,
+        fontSize = 14.sp,
+        lineHeight = if (isArabic) 18.sp else 17.sp,
         fontWeight = FontWeight.Normal,
         letterSpacing = 0.1.sp,
         color = color,
@@ -199,8 +209,8 @@ private fun musicTimestampStyle(
 ): TextStyle =
     TextStyle(
         fontFamily = FontFamily.Default,
-        fontSize = 11.sp,
-        lineHeight = 12.sp,
+        fontSize = 12.5.sp,
+        lineHeight = 14.sp,
         fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Medium,
         letterSpacing = 0.2.sp,
         fontFeatureSettings = "tnum",
@@ -256,6 +266,7 @@ internal fun CompactInlineMusicCard(
     onSeek: (Long) -> Unit,
     onOpenMediaAccess: () -> Unit,
     modifier: Modifier = Modifier,
+    onExpand: () -> Unit = {},
 ) {
     val glass = LocalButcherGlassConfig.current
     val cardShape = RoundedCornerShape(glass.cornerRadiusDp.dp)
@@ -287,6 +298,7 @@ internal fun CompactInlineMusicCard(
                 .height(MUSIC_CARD_HEIGHT)
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
                 .clip(cardShape)
+                .clickable(onClick = onExpand)
                 .drawBehind {
                     if (hasGlow) {
                         val bloomCenter = Offset(x = MUSIC_CARD_HEIGHT.toPx() * 0.94f, y = size.height / 2f)
@@ -358,13 +370,13 @@ internal fun CompactInlineMusicCard(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .padding(start = 13.dp, end = 12.dp, top = 9.dp, bottom = 7.dp),
+                        .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 7.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
@@ -379,8 +391,17 @@ internal fun CompactInlineMusicCard(
                                     isArabic = containsArabicScript(titleText),
                                 ),
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth(),
+                            softWrap = false,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .basicMarquee(
+                                        iterations = Int.MAX_VALUE,
+                                        repeatDelayMillis = 2_200,
+                                        initialDelayMillis = 1_800,
+                                        spacing = MarqueeSpacing(28.dp),
+                                        velocity = 28.dp,
+                                    ),
                         )
                         if (music.artist.isNotBlank()) {
                             Text(
@@ -391,8 +412,17 @@ internal fun CompactInlineMusicCard(
                                         isArabic = containsArabicScript(music.artist),
                                     ),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth(),
+                                softWrap = false,
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .basicMarquee(
+                                            iterations = Int.MAX_VALUE,
+                                            repeatDelayMillis = 2_400,
+                                            initialDelayMillis = 2_000,
+                                            spacing = MarqueeSpacing(28.dp),
+                                            velocity = 24.dp,
+                                        ),
                             )
                         }
                     }
@@ -591,6 +621,293 @@ internal fun extractVibrantArtworkAccent(bitmap: Bitmap?): Color? {
     } finally {
         if (needsSoftwareCopy && !readable.isRecycled) {
             readable.recycle()
+        }
+    }
+}
+
+@Composable
+internal fun ExpandedCarPlayMusicOverlay(
+    music: MusicState,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrev: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val progress = rememberLiveTrackProgress(music = music, onSeek = onSeek)
+    val artworkBitmap = remember(music.artwork) { music.artwork?.takeUnless { it.isRecycled }?.asImageBitmap() }
+    val rawAccent = remember(music.artwork) { extractVibrantArtworkAccent(music.artwork) }
+    val accentColor by
+        animateColorAsState(
+            targetValue = rawAccent ?: Color(0xFF2B3445),
+            animationSpec = tween(durationMillis = 500),
+            label = "expandedMusicAccent",
+        )
+    val backdropInteraction = remember { MutableInteractionSource() }
+
+    Box(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(Color(0xFF0C0D11))
+                .clickable(
+                    interactionSource = backdropInteraction,
+                    indication = null,
+                    onClick = {},
+                ).drawBehind {
+                    drawRect(
+                        brush =
+                            Brush.radialGradient(
+                                colors =
+                                    listOf(
+                                        accentColor.copy(alpha = 0.52f),
+                                        accentColor.copy(alpha = 0.24f),
+                                        Color(0xFF0C0D11).copy(alpha = 0.94f),
+                                    ),
+                                center = Offset(size.width * 0.28f, size.height * 0.48f),
+                                radius = size.width * 0.62f,
+                            ),
+                    )
+                    drawRect(
+                        brush =
+                            Brush.radialGradient(
+                                colors =
+                                    listOf(
+                                        accentColor.copy(alpha = 0.34f),
+                                        Color.Transparent,
+                                    ),
+                                center = Offset(size.width * 0.78f, size.height * 0.52f),
+                                radius = size.width * 0.45f,
+                            ),
+                    )
+                }.padding(horizontal = 32.dp, vertical = 22.dp),
+    ) {
+        IconButton(
+            onClick = onDismiss,
+            modifier =
+                Modifier
+                    .align(Alignment.TopStart)
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+        ) {
+            Icon(
+                imageVector = Lucide.ChevronLeft,
+                contentDescription = "Back to map",
+                tint = Color.White,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(start = 18.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(36.dp),
+        ) {
+            Column(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                val titleText = music.title.ifBlank { "Not Playing" }
+                val titleIsArabic = containsArabicScript(titleText)
+                Text(
+                    text = titleText,
+                    style =
+                        TextStyle(
+                            fontFamily = FontFamily.Default,
+                            fontSize = 28.sp,
+                            lineHeight = if (titleIsArabic) 36.sp else 32.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            textDirection = TextDirection.Content,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            lineHeightStyle = if (titleIsArabic) ArabicLineHeightStyle else CrispLineHeightStyle,
+                        ),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth(0.92f)
+                            .basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                repeatDelayMillis = 2_200,
+                                initialDelayMillis = 1_600,
+                                spacing = MarqueeSpacing(36.dp),
+                                velocity = 30.dp,
+                            ),
+                )
+
+                if (music.artist.isNotBlank()) {
+                    val artistIsArabic = containsArabicScript(music.artist)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = music.artist,
+                        style =
+                            TextStyle(
+                                fontFamily = FontFamily.Default,
+                                fontSize = 19.sp,
+                                lineHeight = if (artistIsArabic) 25.sp else 23.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White.copy(alpha = 0.86f),
+                                textAlign = TextAlign.Center,
+                                textDirection = TextDirection.Content,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                lineHeightStyle = if (artistIsArabic) ArabicLineHeightStyle else CrispLineHeightStyle,
+                            ),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth(0.88f)
+                                .basicMarquee(
+                                    iterations = Int.MAX_VALUE,
+                                    repeatDelayMillis = 2_400,
+                                    initialDelayMillis = 1_800,
+                                    spacing = MarqueeSpacing(32.dp),
+                                    velocity = 26.dp,
+                                ),
+                    )
+                }
+
+                if (music.album.isNotBlank()) {
+                    val albumIsArabic = containsArabicScript(music.album)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = music.album,
+                        style =
+                            TextStyle(
+                                fontFamily = FontFamily.Default,
+                                fontSize = 16.sp,
+                                lineHeight = if (albumIsArabic) 22.sp else 20.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = Color.White.copy(alpha = 0.62f),
+                                textAlign = TextAlign.Center,
+                                textDirection = TextDirection.Content,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                lineHeightStyle = if (albumIsArabic) ArabicLineHeightStyle else CrispLineHeightStyle,
+                            ),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth(0.86f)
+                                .basicMarquee(
+                                    iterations = Int.MAX_VALUE,
+                                    repeatDelayMillis = 2_600,
+                                    initialDelayMillis = 2_000,
+                                    spacing = MarqueeSpacing(32.dp),
+                                    velocity = 24.dp,
+                                ),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(34.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(48.dp),
+                ) {
+                    IconButton(onClick = onPrev, modifier = Modifier.size(64.dp)) {
+                        Icon(
+                            imageVector = Lucide.SkipBack,
+                            contentDescription = "Previous",
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
+                    IconButton(onClick = onPlayPause, modifier = Modifier.size(72.dp)) {
+                        Icon(
+                            imageVector = if (music.isPlaying) Lucide.Pause else Lucide.Play,
+                            contentDescription = if (music.isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(44.dp),
+                        )
+                    }
+                    IconButton(onClick = onNext, modifier = Modifier.size(64.dp)) {
+                        Icon(
+                            imageVector = Lucide.SkipForward,
+                            contentDescription = "Next",
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(26.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(0.88f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Text(
+                        text = progress.elapsedText,
+                        style =
+                            musicTimestampStyle(
+                                color = Color.White.copy(alpha = if (progress.isScrubbing) 1f else 0.78f),
+                                emphasized = progress.isScrubbing,
+                            ).copy(fontSize = 14.sp, lineHeight = 16.sp),
+                        maxLines = 1,
+                    )
+                    SlimProgressTrack(
+                        progress = progress.displayProgress,
+                        activeColor = Color.White,
+                        trackColor = Color.White.copy(alpha = 0.24f),
+                        seekEnabled = progress.hasDuration,
+                        isScrubbing = progress.isScrubbing,
+                        onScrubChange = progress.onScrubChange,
+                        onScrubCommit = progress.onScrubCommit,
+                        onScrubCancel = progress.onScrubCancel,
+                        modifier = Modifier.weight(1f).height(24.dp),
+                    )
+                    Text(
+                        text = progress.remainingText,
+                        style =
+                            musicTimestampStyle(
+                                color = Color.White.copy(alpha = if (progress.hasDuration) 0.68f else 0.72f),
+                                emphasized = !progress.hasDuration,
+                            ).copy(fontSize = 14.sp, lineHeight = 16.sp),
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxHeight(0.82f)
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xFF1B1D23))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (artworkBitmap != null) {
+                    Image(
+                        bitmap = artworkBitmap,
+                        contentDescription = music.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Lucide.Music,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.45f),
+                        modifier = Modifier.size(64.dp),
+                    )
+                }
+            }
         }
     }
 }

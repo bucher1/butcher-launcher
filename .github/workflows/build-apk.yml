@@ -25,14 +25,14 @@ jobs:
           CODE=$((100 + ${{ github.run_number }}))
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           echo "name=1.1.0" >> "$GITHUB_OUTPUT"
-      - name: Assemble Debug APK (fixed keystore)
+      - name: Assemble Release APK (R8 minified, fixed keystore fallback)
         env:
           VERSION_CODE: ${{ steps.ver.outputs.code }}
           VERSION_NAME: ${{ steps.ver.outputs.name }}
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: ./gradlew :app:assembleRelease --stacktrace
       - name: Rename APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk butcher-launcher.apk
+          cp app/build/outputs/apk/release/app-release.apk butcher-launcher.apk
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:

@@ -24,6 +24,9 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
@@ -53,8 +56,10 @@ private const val FRESH_SEED_MAX_AGE_NANOS = 8_000_000_000L
 private const val FRESH_SEED_SPEED_MAX_AGE_NANOS = 4_000_000_000L
 private const val MAX_NETWORK_ACCURACY_METERS = 120f
 private const val MAX_GPS_ACCURACY_METERS = 85f
-private const val MAX_LIVE_FUSED_ACCURACY_METERS = 30f
+private const val MAX_LIVE_FUSED_ACCURACY_METERS = 50f
+private const val MAX_LIVE_FUSED_BEARING_ACCURACY_METERS = 25f
 private const val WARMUP_GPS_ACCURACY_METERS = 250f
+private const val AGPS_PREFETCH_COOLDOWN_MS = 3L * 60L * 60L * 1_000L
 private const val MAX_LIVE_FIX_AGE_NANOS = 15_000_000_000L
 private const val TELEPORT_CONFIRM_RADIUS_METERS = 250f
 private const val DEGRADED_ACCURACY_METERS = 18f
@@ -65,6 +70,9 @@ private const val REQUIRED_CONSECUTIVE_MOVE_FIXES = 2
 private const val MIN_STATIONARY_UNLOCK_METERS = 8f
 private const val ACCURACY_DEADBAND_RATIO = 0.65f
 private const val MAX_PLAUSIBLE_SPEED_MPS = 90f
+private const val HARD_TELEPORT_JUMP_METERS = 250f
+private const val HARD_TELEPORT_CONFIRM_FIXES = 3
+private const val SPOOF_RELOCK_MIN_SPEED_MPS = 2.0f
 private const val TELEPORT_CHECK_WINDOW_NANOS = 15_000_000_000L
 private const val MIN_BEARING_SPEED_MPS = 1.5f
 private const val MIN_BEARING_MOVE_METERS = 6f
@@ -89,6 +97,48 @@ private val IMMEDIATE_FIX_PROVIDERS =
         LocationManager.FUSED_PROVIDER,
     )
 
+internal fun isLiveFusedGnssSpec(
+    accuracyMeters: Float?,
+    hasSpeed: Boolean,
+    hasBearing: Boolean,
+): Boolean {
+    if (accuracyMeters == null || !accuracyMeters.isFinite() || accuracyMeters < 0f) return false
+    return (hasSpeed && accuracyMeters <= MAX_LIVE_FUSED_ACCURACY_METERS) ||
+        (hasBearing && accuracyMeters <= MAX_LIVE_FUSED_BEARING_ACCURACY_METERS)
+}
+
+internal fun isTeleportJump(
+    distanceMeters: Float,
+    dtSeconds: Float,
+    accuracyMeters: Float?,
+): Boolean {
+    if (!distanceMeters.isFinite() || !dtSeconds.isFinite() || dtSeconds <= 0f) return false
+    if (distanceMeters / dtSeconds <= MAX_PLAUSIBLE_SPEED_MPS) return false
+    if (distanceMeters >= HARD_TELEPORT_JUMP_METERS) return true
+    return accuracyMeters == null || !accuracyMeters.isFinite() || accuracyMeters > 35f
+}
+
+internal fun canConfirmTeleportRelock(
+    isHardJump: Boolean,
+    distanceFromPendingMeters: Float?,
+    hasSpeed: Boolean,
+    speedMps: Float?,
+    consecutiveMatchingFixes: Int = HARD_TELEPORT_CONFIRM_FIXES,
+): Boolean {
+    if (distanceFromPendingMeters == null ||
+        !distanceFromPendingMeters.isFinite() ||
+        distanceFromPendingMeters > TELEPORT_CONFIRM_RADIUS_METERS
+    ) {
+        return false
+    }
+    if (!isHardJump) return true
+    return consecutiveMatchingFixes >= HARD_TELEPORT_CONFIRM_FIXES &&
+        hasSpeed &&
+        speedMps != null &&
+        speedMps.isFinite() &&
+        speedMps >= SPOOF_RELOCK_MIN_SPEED_MPS
+}
+
 internal fun isLiveGnssFix(fix: Location): Boolean =
     when (fix.provider) {
         LocationManager.GPS_PROVIDER -> {
@@ -96,9 +146,11 @@ internal fun isLiveGnssFix(fix: Location): Boolean =
         }
 
         LocationManager.FUSED_PROVIDER -> {
-            fix.hasAccuracy() &&
-                fix.accuracy <= MAX_LIVE_FUSED_ACCURACY_METERS &&
-                fix.hasSpeed()
+            isLiveFusedGnssSpec(
+                accuracyMeters = if (fix.hasAccuracy()) fix.accuracy else null,
+                hasSpeed = fix.hasSpeed(),
+                hasBearing = fix.hasBearing(),
+            )
         }
 
         else -> {
@@ -189,6 +241,8 @@ internal class LocationRepository private constructor(
     }
     private val permissionRefreshes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val immediateFixRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val mutableSpoofFiltered = MutableStateFlow(false)
+    val isSpoofFiltered: StateFlow<Boolean> = mutableSpoofFiltered.asStateFlow()
 
     @Volatile
     private var lastPersistedElapsedNanos: Long = Long.MIN_VALUE
@@ -210,7 +264,11 @@ internal class LocationRepository private constructor(
     @Volatile
     private var pendingJumpCandidate: Location? = null
 
+    @Volatile
+    private var pendingJumpMatches: Int = 0
+
     private val garageDriftTracker = GarageDriftTracker()
+    private val lastAgpsPrefetchElapsedMs = AtomicLong(0L)
 
     fun notifyPermissionChanged() {
         permissionRefreshes.tryEmit(Unit)
@@ -218,6 +276,30 @@ internal class LocationRepository private constructor(
 
     fun requestImmediateFix() {
         immediateFixRequests.tryEmit(Unit)
+    }
+
+    /**
+     * Proactively injects A-GPS XTRA satellite ephemeris and time data into the GNSS HAL while
+     * connected to Wi-Fi/hotspot so standalone satellite lock after leaving home takes seconds
+     * instead of 1–2 minutes.
+     */
+    fun prefetchAgpsAssistance() {
+        val manager = locationManager ?: return
+        if (!hasLocationPermission()) return
+        val nowMs = SystemClock.elapsedRealtime()
+        val prevMs = lastAgpsPrefetchElapsedMs.get()
+        if (prevMs > 0L && nowMs - prevMs in 0L until AGPS_PREFETCH_COOLDOWN_MS) return
+        if (!lastAgpsPrefetchElapsedMs.compareAndSet(prevMs, nowMs)) return
+        val hasGps =
+            runCatching { LocationManager.GPS_PROVIDER in manager.allProviders }
+                .getOrDefault(false)
+        if (!hasGps) return
+        try {
+            manager.sendExtraCommand(LocationManager.GPS_PROVIDER, "force_xtra_injection", null)
+            manager.sendExtraCommand(LocationManager.GPS_PROVIDER, "force_time_injection", null)
+        } catch (err: Exception) {
+            Log.d(TAG, "A-GPS XTRA pre-fetch skipped: ${err.message}")
+        }
     }
 
     fun persistLocationNow(fix: Location) {
@@ -315,27 +397,50 @@ internal class LocationRepository private constructor(
                     if (sameProvider && dtNanos in 0L until MIN_LIVE_FIX_GAP_NANOS) {
                         return@filter false
                     }
-                    // Never teleport-block a fresh GPS fix replacing a coarse network/fused pin.
+                    // Allow a fresh GPS fix to replace a coarse non-live network/indoor pin, but still
+                    // guard against spoofed GPS jumps when prevFix is already a live GNSS/Fused fix.
+                    val upgradingFromCoarse = upgradingToGps && !isLiveGnssFix(prevFix)
                     val downgradingFromGps =
                         prevFix.provider == LocationManager.GPS_PROVIDER &&
                             fix.provider != LocationManager.GPS_PROVIDER
-                    val checkTeleport = !upgradingToGps && (sameProvider || downgradingFromGps)
+                    val checkTeleport =
+                        !upgradingFromCoarse && (sameProvider || downgradingFromGps || upgradingToGps)
                     if (checkTeleport && dtNanos in 1L..TELEPORT_CHECK_WINDOW_NANOS) {
                         val dtSec = dtNanos / 1_000_000_000f
                         val distM = prevFix.distanceTo(fix)
-                        if (distM / dtSec > MAX_PLAUSIBLE_SPEED_MPS &&
-                            (!fix.hasAccuracy() || fix.accuracy > 35f)
-                        ) {
+                        val acc = if (fix.hasAccuracy()) fix.accuracy else null
+                        if (isTeleportJump(distanceMeters = distM, dtSeconds = dtSec, accuracyMeters = acc)) {
+                            val isHardJump = distM >= HARD_TELEPORT_JUMP_METERS
                             val pending = pendingJumpCandidate
+                            val distFromPending = pending?.distanceTo(fix)
+                            val matchesPending =
+                                distFromPending != null &&
+                                    distFromPending.isFinite() &&
+                                    distFromPending <= TELEPORT_CONFIRM_RADIUS_METERS
+                            val nextMatches = if (matchesPending) pendingJumpMatches + 1 else 1
                             val confirmedRelock =
-                                pending != null && pending.distanceTo(fix) <= TELEPORT_CONFIRM_RADIUS_METERS
+                                canConfirmTeleportRelock(
+                                    isHardJump = isHardJump,
+                                    distanceFromPendingMeters = distFromPending,
+                                    hasSpeed = fix.hasSpeed(),
+                                    speedMps = if (fix.hasSpeed()) fix.speed else null,
+                                    consecutiveMatchingFixes = nextMatches,
+                                )
                             if (!confirmedRelock) {
                                 pendingJumpCandidate = fix
+                                pendingJumpMatches = nextMatches
+                                if (isHardJump) {
+                                    mutableSpoofFiltered.value = true
+                                }
                                 return@filter false
                             }
                         }
                     }
                     pendingJumpCandidate = null
+                    pendingJumpMatches = 0
+                    if (isLiveGnssFix(fix)) {
+                        mutableSpoofFiltered.value = false
+                    }
                 }
                 if (providerKey != null &&
                     providerKey != CACHED_PROVIDER &&
@@ -431,6 +536,8 @@ internal class LocationRepository private constructor(
             lastGpsFixElapsedNanos = Long.MIN_VALUE
             lastFusedFixElapsedNanos = Long.MIN_VALUE
             pendingJumpCandidate = null
+            pendingJumpMatches = 0
+            mutableSpoofFiltered.value = false
             garageDriftTracker.reset()
 
             val lastRawGpsNanos = AtomicLong(0L)

@@ -43,6 +43,8 @@ const TURN_FALLBACK_DISTANCE_M = 14;
 // previously snapped carriageway; decays linearly from full bonus at 0° to 0 at
 // HYSTERESIS_ANGLE_DEG so 15°–20° diverging right turns receive no loyalty bonus.
 export const HYSTERESIS_BONUS_M = 6.5;
+const STATIONARY_SPEED_MPS = 1.0;
+const STATIONARY_HYSTERESIS_FACTOR = 0.5;
 const HYSTERESIS_ANGLE_DEG = 16;
 const HEADING_PENALTY_M_PER_DEG = 0.45;
 
@@ -71,6 +73,9 @@ const BRANCH_LATERAL_SHIFT_M = 3.5;
 const PARALLEL_JUMP_LATERAL_M = 6.5;
 const PARALLEL_JUMP_CORRIDOR_M = 4.5;
 const PARALLEL_JUMP_DIST_MARGIN_M = 4.5;
+const TURN_POCKET_MAX_DIST_M = 4.5;
+const TURN_POCKET_DIST_ADVANTAGE_M = 3.0;
+const TURN_POCKET_MAX_ANGLE_DEG = 25;
 const BRANCH_CLEAR_HEADING_ADVANTAGE_DEG = 8;
 const BRANCH_CONFIRM_FIXES = 2;
 
@@ -102,6 +107,7 @@ export interface RoadSnapContext {
     readonly prevSnappedLon: number | null;
     readonly prevRoadRank: number | null;
     readonly prevIsRamp: boolean;
+    readonly speedMps?: number | null;
 }
 
 export interface RoadSnapper {
@@ -110,6 +116,7 @@ export interface RoadSnapper {
         lon: number,
         headingDeg: number | null,
         segments: readonly RoadSegment[],
+        speedMps?: number | null,
     ): RoadSnapResult | null;
     reset(): void;
 }
@@ -392,9 +399,17 @@ function evaluateCandidates(
             ctx.prevRoadBearingDeg !== null
                 ? segmentAngleDiff(ctx.prevRoadBearingDeg, travelBearingDeg, oneway)
                 : null;
+        const isStopped =
+            ctx.speedMps !== undefined &&
+            ctx.speedMps !== null &&
+            Number.isFinite(ctx.speedMps) &&
+            ctx.speedMps <= STATIONARY_SPEED_MPS;
+        const hysteresisMax = isStopped
+            ? HYSTERESIS_BONUS_M * STATIONARY_HYSTERESIS_FACTOR
+            : HYSTERESIS_BONUS_M;
         const hysteresis =
             prevBearingDiff !== null && prevBearingDiff < HYSTERESIS_ANGLE_DEG
-                ? HYSTERESIS_BONUS_M * (1 - prevBearingDiff / HYSTERESIS_ANGLE_DEG)
+                ? hysteresisMax * (1 - prevBearingDiff / HYSTERESIS_ANGLE_DEG)
                 : 0;
 
         const corridorBonus =
@@ -547,13 +562,14 @@ export function createRoadSnapper(): RoadSnapper {
 
     return {
         reset,
-        snap(lat, lon, headingDeg, segments): RoadSnapResult | null {
+        snap(lat, lon, headingDeg, segments, speedMps = null): RoadSnapResult | null {
             const { winner, continuation } = evaluateCandidates(lat, lon, headingDeg, segments, {
                 prevRoadBearingDeg: state.prevRoadBearingDeg,
                 prevSnappedLat: state.prevSnappedLat,
                 prevSnappedLon: state.prevSnappedLon,
                 prevRoadRank: state.prevRoadRank,
                 prevIsRamp: state.prevIsRamp,
+                speedMps,
             });
             if (!winner) {
                 reset();
@@ -589,6 +605,13 @@ export function createRoadSnapper(): RoadSnapper {
                               cosLat,
                           )
                         : Number.POSITIVE_INFINITY;
+                const isClearSameDirectionLaneShift =
+                    (!winner.isRamp || state.prevIsRamp) &&
+                    winner.distanceMeters <= TURN_POCKET_MAX_DIST_M &&
+                    continuation.distanceMeters - winner.distanceMeters >=
+                        TURN_POCKET_DIST_ADVANTAGE_M &&
+                    directedAngleDiff(state.prevRoadBearingDeg, winner.roadBearingDeg) <=
+                        TURN_POCKET_MAX_ANGLE_DEG;
                 const isParallelCarriagewayJump =
                     lateralShift >= PARALLEL_JUMP_LATERAL_M &&
                     contCrossTrack <= PARALLEL_JUMP_CORRIDOR_M &&
@@ -618,7 +641,7 @@ export function createRoadSnapper(): RoadSnapper {
                         winnerHeadingDiff + BRANCH_CLEAR_HEADING_ADVANTAGE_DEG < contHeadingDiff;
 
                     if (!headingClearlyFavorsBranch) {
-                        if (isParallelCarriagewayJump) {
+                        if (isParallelCarriagewayJump && !isClearSameDirectionLaneShift) {
                             return commit(continuation, true);
                         }
                         const samePendingBranch =

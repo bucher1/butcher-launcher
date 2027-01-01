@@ -84,6 +84,7 @@ declare global {
         setFollow: (follow: boolean) => void;
         setNorthUp: (enabled: boolean) => void;
         setCursorSpeed?: (speedFactor: number) => void;
+        setSpeedMps?: (speedMps: number) => void;
     }
 }
 

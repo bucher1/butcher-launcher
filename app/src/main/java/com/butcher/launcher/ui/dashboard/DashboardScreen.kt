@@ -178,6 +178,7 @@ internal fun DashboardScreen(
     var showDrawer by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showWeatherForecast by remember { mutableStateOf(false) }
+    var showExpandedMusic by remember { mutableStateOf(false) }
     var isFollowing by remember { mutableStateOf(true) }
     var mapBearingDeg by remember { mutableFloatStateOf(0f) }
     var recenterNonce by remember { mutableIntStateOf(0) }
@@ -350,6 +351,8 @@ internal fun DashboardScreen(
                                 hazeState = hazeState,
                                 onRequestLocationPermission = onRequestLocationPermission,
                             )
+                        } else if (state.isSpoofFiltered) {
+                            GpsInterferencePill(hazeState = hazeState)
                         } else if (!state.hasLiveGpsFix) {
                             GpsAcquiringPill(hazeState = hazeState)
                         }
@@ -379,6 +382,7 @@ internal fun DashboardScreen(
                                 onPrev = onMusicPrev,
                                 onSeek = onMusicSeek,
                                 onOpenMediaAccess = onOpenMediaAccessSettings,
+                                onExpand = { showExpandedMusic = true },
                             )
                         }
                     }
@@ -416,6 +420,21 @@ internal fun DashboardScreen(
                     onOpenSettings = { showSettings = true },
                 )
             }
+        }
+
+        AnimatedVisibility(
+            visible = showExpandedMusic,
+            enter = fadeIn(animationSpec = tween(220)),
+            exit = fadeOut(animationSpec = tween(180)),
+        ) {
+            ExpandedCarPlayMusicOverlay(
+                music = state.music,
+                onPlayPause = onMusicPlayPause,
+                onNext = onMusicNext,
+                onPrev = onMusicPrev,
+                onSeek = onMusicSeek,
+                onDismiss = { showExpandedMusic = false },
+            )
         }
 
         if (showSettings) {
@@ -1561,6 +1580,33 @@ internal fun formatWeatherSourceSubtitle(
             if (ageLabel.isNotBlank()) add(ageLabel)
         }
     return parts.joinToString(" · ")
+}
+
+@Composable
+private fun GpsInterferencePill(hazeState: HazeState) {
+    Row(
+        modifier =
+            Modifier
+                .butcherGlass(shape = RoundedCornerShape(999.dp), hazeState = hazeState)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFF59E0B)),
+        )
+        Text(
+            text = "GPS INTERFERENCE",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.6.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable

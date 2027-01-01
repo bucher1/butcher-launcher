@@ -254,6 +254,7 @@ internal class MusicSessionRepository private constructor(
             metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
                 ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
                 ?: ""
+        val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
         val artwork =
             metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
@@ -270,6 +271,7 @@ internal class MusicSessionRepository private constructor(
             hasActiveSession = title.isNotBlank() || playing,
             title = title,
             artist = artist,
+            album = album,
             packageName = controller.packageName,
             artwork = artwork,
             positionMs = positionMs,

@@ -9,6 +9,7 @@ internal data class MusicState(
     val hasActiveSession: Boolean = false,
     val title: String = "",
     val artist: String = "",
+    val album: String = "",
     val packageName: String? = null,
     val artwork: Bitmap? = null,
     val positionMs: Long = 0L,

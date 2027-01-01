@@ -13,7 +13,10 @@ import com.butcher.launcher.core.common.resolveEffectiveEpochMs
 import com.butcher.launcher.core.common.shouldAcceptGnssFixTime
 import com.butcher.launcher.core.location.GarageDriftTracker
 import com.butcher.launcher.core.location.SpeedSmoother
+import com.butcher.launcher.core.location.canConfirmTeleportRelock
 import com.butcher.launcher.core.location.isDegradedStationaryDrift
+import com.butcher.launcher.core.location.isLiveFusedGnssSpec
+import com.butcher.launcher.core.location.isTeleportJump
 import com.butcher.launcher.core.map.BahrainBounds
 import com.butcher.launcher.core.map.MAX_HOTSPOT_AUTO_UPDATE_MB
 import com.butcher.launcher.core.map.SpeedLimitSegment
@@ -55,6 +58,7 @@ import com.butcher.launcher.ui.dashboard.effectiveSpeedAdaptiveZoom
 import com.butcher.launcher.ui.dashboard.formatWeatherSourceSubtitle
 import com.butcher.launcher.ui.dashboard.resolveWeatherVisual
 import com.butcher.launcher.ui.dashboard.shouldShowFirstLaunchOnboarding
+import com.butcher.launcher.ui.map.parseFrameMedianMs
 import com.composables.icons.lucide.Cloud
 import com.composables.icons.lucide.CloudDrizzle
 import com.composables.icons.lucide.CloudFog
@@ -159,6 +163,58 @@ class ButcherCoreTests {
         assertFalse(isDegradedStationaryDrift(accuracyMeters = 24f, speedMps = 1.6f, distanceFromAnchorMeters = 20f))
         assertFalse(isDegradedStationaryDrift(accuracyMeters = 24f, speedMps = 3.0f, distanceFromAnchorMeters = 5f))
         assertFalse(isDegradedStationaryDrift(accuracyMeters = 8f, speedMps = 1.2f, distanceFromAnchorMeters = 3f))
+
+        // Relaxed fused warmup: accept moving fixes up to 50 m or tight <= 25 m bearing fixes,
+        // while rejecting stationary indoor Wi-Fi pins (no speed, no bearing).
+        assertTrue(isLiveFusedGnssSpec(accuracyMeters = 45f, hasSpeed = true, hasBearing = false))
+        assertFalse(isLiveFusedGnssSpec(accuracyMeters = 60f, hasSpeed = true, hasBearing = true))
+        assertTrue(isLiveFusedGnssSpec(accuracyMeters = 20f, hasSpeed = false, hasBearing = true))
+        assertFalse(isLiveFusedGnssSpec(accuracyMeters = 20f, hasSpeed = false, hasBearing = false))
+
+        // Hard spoof jump (>= 250 m at > 90 m/s) is blocked even when spoofer fakes <= 10 m accuracy.
+        assertTrue(isTeleportJump(distanceMeters = 5_000f, dtSeconds = 1.0f, accuracyMeters = 8f))
+        // Normal highway driving (180 km/h = 50 m/s) and small 0.25s clean jitter (< 250 m) are never blocked.
+        assertFalse(isTeleportJump(distanceMeters = 50f, dtSeconds = 1.0f, accuracyMeters = 8f))
+        assertFalse(isTeleportJump(distanceMeters = 25f, dtSeconds = 0.25f, accuracyMeters = 12f))
+        // Noisy degraded jump (> 35 m accuracy) is still caught.
+        assertTrue(isTeleportJump(distanceMeters = 40f, dtSeconds = 0.25f, accuracyMeters = 55f))
+
+        // Stationary (0 km/h) spoofed pins in the sea cannot confirm a hard relock; real movement can.
+        assertFalse(
+            canConfirmTeleportRelock(
+                isHardJump = true,
+                distanceFromPendingMeters = 5f,
+                hasSpeed = true,
+                speedMps = 0f,
+            ),
+        )
+        // A 2-fix spoof burst with fake speed is still rejected; 3 consecutive moving fixes confirm relock.
+        assertFalse(
+            canConfirmTeleportRelock(
+                isHardJump = true,
+                distanceFromPendingMeters = 25f,
+                hasSpeed = true,
+                speedMps = 12f,
+                consecutiveMatchingFixes = 2,
+            ),
+        )
+        assertTrue(
+            canConfirmTeleportRelock(
+                isHardJump = true,
+                distanceFromPendingMeters = 25f,
+                hasSpeed = true,
+                speedMps = 12f,
+                consecutiveMatchingFixes = 3,
+            ),
+        )
+        assertTrue(
+            canConfirmTeleportRelock(
+                isHardJump = false,
+                distanceFromPendingMeters = 15f,
+                hasSpeed = false,
+                speedMps = null,
+            ),
+        )
     }
 
     @Test
@@ -725,5 +781,8 @@ class ButcherCoreTests {
         assertTrue(isWithinHotspotAutoUpdateBudget(estimatedMb = 500, maxAutoDownloadMb = MAX_HOTSPOT_AUTO_UPDATE_MB))
         assertFalse(isWithinHotspotAutoUpdateBudget(estimatedMb = 501, maxAutoDownloadMb = MAX_HOTSPOT_AUTO_UPDATE_MB))
         assertTrue(isWithinHotspotAutoUpdateBudget(estimatedMb = 900, maxAutoDownloadMb = null))
+        assertEquals(62, parseFrameMedianMs("median=62,worst=95,samples=30"))
+        assertEquals(16, parseFrameMedianMs("median=16,worst=22,samples=30"))
+        assertNull(parseFrameMedianMs("invalid"))
     }
 }

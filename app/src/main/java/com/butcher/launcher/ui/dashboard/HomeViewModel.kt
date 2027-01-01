@@ -91,6 +91,7 @@ internal data class DashboardUiState(
     val lastAutoSync: AutoSyncStatus = AutoSyncStatus(),
     val nowEpochMs: Long = TrustedClock.nowEpochMs(),
     val hasLiveGpsFix: Boolean = false,
+    val isSpoofFiltered: Boolean = false,
     val clockSyncNonce: Int = 0,
     val showFirstLaunchOnboarding: Boolean = false,
 )
@@ -287,10 +288,17 @@ internal class HomeViewModel(
             refreshWeatherFromOfflineCache(TrustedClock.nowEpochMs())
         }
         viewModelScope.launch {
+            var wasOnline = networkState.value.online
             isForeground
                 .flatMapLatest { active -> if (active) connectivity.statusFlow() else emptyFlow() }
                 .collect { net ->
+                    val droppedOffline = wasOnline && !net.online
+                    wasOnline = net.online
                     networkState.value = net
+                    if (droppedOffline) {
+                        // Wake Carlinkit's GNSS bridge immediately when Wi-Fi disconnects leaving home.
+                        locationRepo.requestImmediateFix()
+                    }
                     if (!net.isUnmeteredWifi) {
                         lastObservedUnmeteredWifi.set(false)
                     }
@@ -301,6 +309,10 @@ internal class HomeViewModel(
                             // Sync fallback UTC time immediately (tiny HEAD probe) so RTC-less boxes show real time
                             // even before GPS locks.
                             TrustedClock.syncFromNetwork()
+                        }
+                        viewModelScope.launch(Dispatchers.IO) {
+                            // Cache fresh satellite XTRA ephemeris while online so offline cold locks stay fast.
+                            locationRepo.prefetchAgpsAssistance()
                         }
                         viewModelScope.launch {
                             // Let the first UI frame and WebView settle before firing background network jobs.
@@ -363,7 +375,7 @@ internal class HomeViewModel(
                                 if (prevLoc != null &&
                                     prevLoc.provider == fix.provider &&
                                     isLiveGnssFix(fix) &&
-                                    (!fix.hasAccuracy() || fix.accuracy <= 18f) &&
+                                    (!fix.hasAccuracy() || fix.accuracy <= 25f) &&
                                     dtNanos in 400_000_000L..2_500_000_000L
                                 ) {
                                     freshSpeed = true
@@ -522,8 +534,9 @@ internal class HomeViewModel(
             speedTelemetryState,
             weatherUiFlow,
             showFirstLaunchOnboardingState,
-        ) { settings, speedTelemetry, weatherUi, showOnboarding ->
-            CoreBundle(settings, speedTelemetry, weatherUi, showOnboarding)
+            locationRepo.isSpoofFiltered,
+        ) { settings, speedTelemetry, weatherUi, showOnboarding, isSpoofFiltered ->
+            CoreBundle(settings, speedTelemetry, weatherUi, showOnboarding, isSpoofFiltered)
         }
 
     private val statusClockFlow =
@@ -586,6 +599,7 @@ internal class HomeViewModel(
                 lastAutoSync = status.syncPair.lastAutoSync,
                 nowEpochMs = status.nowMs,
                 hasLiveGpsFix = speedData.hasLiveGpsFix,
+                isSpoofFiltered = core.isSpoofFiltered,
                 clockSyncNonce = status.syncPair.clockSyncNonce,
                 showFirstLaunchOnboarding = core.showFirstLaunchOnboarding,
             )
@@ -817,6 +831,7 @@ private data class CoreBundle(
     val speedTelemetry: SpeedTelemetry,
     val weatherUi: WeatherUiBundle,
     val showFirstLaunchOnboarding: Boolean,
+    val isSpoofFiltered: Boolean,
 )
 
 internal fun shouldShowFirstLaunchOnboarding(

@@ -103,6 +103,8 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
         route: null as RouteLine | null,
         // The other routes on the host's choice card (setRouteAlternatives), or none.
         routeAlternatives: null as RouteAlternatives | null,
+        // Current smoothed speed (m/s) pushed by the host for speed-aware road snapping.
+        speedMps: null as number | null,
     };
 
     try {
@@ -234,7 +236,7 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
                 { layers: roadLayers },
             );
             const segments = extractRoadSegments(features);
-            const snapped = roadSnapper.snap(lat, lon, headingDeg, segments);
+            const snapped = roadSnapper.snap(lat, lon, headingDeg, segments, state.speedMps);
             if (!snapped) return null;
             return { lat: snapped.lat, lon: snapped.lon };
         }
@@ -279,6 +281,9 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
         window.updateCamera = engine.updateCamera;
         window.setFollow = engine.setFollow;
         window.setNorthUp = engine.setNorthUp;
+        window.setSpeedMps = (speedMps) => {
+            state.speedMps = Number.isFinite(speedMps) && speedMps >= 0 ? speedMps : null;
+        };
         window.onHostResume = () => {
             engine.onHostResume();
             requestAnimationFrame(() => {
