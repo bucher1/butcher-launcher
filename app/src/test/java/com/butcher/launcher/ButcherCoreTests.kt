@@ -47,6 +47,7 @@ import com.butcher.launcher.core.weather.wmoToSymbolCode
 import com.butcher.launcher.ui.dashboard.SpeedAdaptiveZoomController
 import com.butcher.launcher.ui.dashboard.effectiveHighwayPitchDeg
 import com.butcher.launcher.ui.dashboard.effectiveSpeedAdaptiveZoom
+import com.butcher.launcher.ui.dashboard.formatWeatherSourceSubtitle
 import com.butcher.launcher.ui.dashboard.resolveWeatherVisual
 import com.butcher.launcher.ui.dashboard.shouldShowFirstLaunchOnboarding
 import com.composables.icons.lucide.Cloud
@@ -595,6 +596,37 @@ class ButcherCoreTests {
         assertEquals(Lucide.Wind, resolveWeatherVisual("dust_day").icon)
         assertEquals("Dusty", resolveWeatherVisual("dust_day").label)
         assertEquals(Lucide.CloudSnow, resolveWeatherVisual("snow_night").icon)
+
+        // Clear/cloudy skies switch to Wind icon + Windy label at 25+ km/h.
+        val windyClearNight = resolveWeatherVisual("clearsky_night", windSpeedKmh = 27.0)
+        assertEquals(Lucide.Wind, windyClearNight.icon)
+        assertEquals("Windy", windyClearNight.label)
+
+        val windyCloudyDay = resolveWeatherVisual("cloudy_day", windSpeedKmh = 25.0)
+        assertEquals(Lucide.Wind, windyCloudyDay.icon)
+        assertEquals("Windy", windyCloudyDay.label)
+
+        // Below 25 km/h keeps normal day/night sky visual.
+        val calmNight = resolveWeatherVisual("clearsky_night", windSpeedKmh = 24.9)
+        assertEquals(Lucide.Moon, calmNight.icon)
+        assertEquals("Clear", calmNight.label)
+
+        // Weather dialog subtitle omits station/provider labels like "OBBI Live".
+        val nowMs = 1_798_820_000_000L
+        assertEquals(
+            "Updated 3m ago",
+            formatWeatherSourceSubtitle(fetchedAtEpochMs = nowMs - 3 * 60_000L, online = true, nowEpochMs = nowMs),
+        )
+        assertEquals(
+            "Offline cache · Updated 3m ago",
+            formatWeatherSourceSubtitle(fetchedAtEpochMs = nowMs - 3 * 60_000L, online = false, nowEpochMs = nowMs),
+        )
+
+        // Precipitation, storm, fog, and dust always take priority over Windy.
+        assertEquals(Lucide.CloudRain, resolveWeatherVisual("rain_day", windSpeedKmh = 45.0).icon)
+        assertEquals(Lucide.CloudLightning, resolveWeatherVisual("thunderstorm_night", windSpeedKmh = 50.0).icon)
+        assertEquals("Dusty", resolveWeatherVisual("dust_day", windSpeedKmh = 40.0).label)
+        assertEquals("Foggy", resolveWeatherVisual("fog_night", windSpeedKmh = 35.0).label)
     }
 
     @Test

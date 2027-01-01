@@ -92,7 +92,6 @@ import com.butcher.launcher.core.map.GccRegion
 import com.butcher.launcher.core.map.OfflineMapTileCache
 import com.butcher.launcher.core.settings.ButcherSettings
 import com.butcher.launcher.core.settings.ClockFormatPreference
-import com.butcher.launcher.core.weather.RegionalWeatherSource
 import com.butcher.launcher.core.weather.WeatherForecastSummary
 import com.butcher.launcher.core.weather.WeatherSnapshot
 import com.butcher.launcher.ui.drawer.AppDrawerSheet
@@ -143,6 +142,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val MAP_CONTROLS_HIDE_MS = 6_000L
+internal const val WINDY_THRESHOLD_KMH = 25.0
 
 @Composable
 internal fun DashboardScreen(
@@ -509,7 +509,11 @@ internal fun CompactTopStatusPill(
     val isNightFallback = isLocalNightHour(nowEpochMs)
     val weatherVisual =
         if (settings.showWeather && weather != null) {
-            resolveWeatherVisual(weather.symbolCode, isNightFallback = isNightFallback)
+            resolveWeatherVisual(
+                symbolCode = weather.symbolCode,
+                isNightFallback = isNightFallback,
+                windSpeedKmh = weather.windSpeedKmh,
+            )
         } else {
             null
         }
@@ -523,45 +527,29 @@ internal fun CompactTopStatusPill(
     Row(
         modifier =
             modifier
-                .heightIn(min = 64.dp)
+                .heightIn(min = 76.dp)
                 .butcherGlass(shape = pillShape, hazeState = hazeState)
                 .clip(pillShape)
-                .drawBehind {
-                    if (ambientWeatherGlow.alpha > 0.005f) {
-                        drawRect(
-                            brush =
-                                Brush.radialGradient(
-                                    colors =
-                                        listOf(
-                                            ambientWeatherGlow.copy(alpha = ambientWeatherGlow.alpha * 0.11f),
-                                            ambientWeatherGlow.copy(alpha = ambientWeatherGlow.alpha * 0.03f),
-                                            Color.Transparent,
-                                        ),
-                                    center = Offset(x = size.width * 0.78f, y = size.height * 0.5f),
-                                    radius = size.height * 1.45f,
-                                ),
-                        )
-                    }
-                }.padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.Start,
         ) {
             Row(
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text(
                     text = clock.timeDigits,
                     style =
                         TextStyle(
-                            fontSize = 26.sp,
-                            lineHeight = 26.sp,
+                            fontSize = 31.sp,
+                            lineHeight = 31.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.6).sp,
+                            letterSpacing = (-0.7).sp,
                             fontFeatureSettings = "tnum",
                             color = MaterialTheme.colorScheme.onSurface,
                             platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -579,8 +567,8 @@ internal fun CompactTopStatusPill(
                         text = clock.amPm,
                         style =
                             TextStyle(
-                                fontSize = 12.5.sp,
-                                lineHeight = 13.sp,
+                                fontSize = 14.sp,
+                                lineHeight = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.2.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -597,8 +585,8 @@ internal fun CompactTopStatusPill(
                     text = clock.dateText,
                     style =
                         TextStyle(
-                            fontSize = 11.5.sp,
-                            lineHeight = 13.sp,
+                            fontSize = 13.sp,
+                            lineHeight = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.8.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
@@ -617,7 +605,7 @@ internal fun CompactTopStatusPill(
                 modifier =
                     Modifier
                         .width(1.dp)
-                        .height(34.dp)
+                        .height(42.dp)
                         .background(dividerColor),
             )
             Row(
@@ -627,24 +615,54 @@ internal fun CompactTopStatusPill(
                         .clickable(onClick = onWeatherClick)
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = weatherVisual.icon,
-                    contentDescription = weatherVisual.label,
-                    tint = weatherVisual.tint,
-                    modifier = Modifier.size(26.dp),
-                )
+                Box(
+                    modifier =
+                        Modifier
+                            .size(40.dp)
+                            .drawBehind {
+                                if (ambientWeatherGlow.alpha > 0.005f) {
+                                    drawCircle(
+                                        brush =
+                                            Brush.radialGradient(
+                                                colors =
+                                                    listOf(
+                                                        ambientWeatherGlow.copy(
+                                                            alpha = ambientWeatherGlow.alpha * 0.16f,
+                                                        ),
+                                                        ambientWeatherGlow.copy(
+                                                            alpha = ambientWeatherGlow.alpha * 0.05f,
+                                                        ),
+                                                        Color.Transparent,
+                                                    ),
+                                                center = center,
+                                                radius = size.minDimension * 0.5f,
+                                            ),
+                                        radius = size.minDimension * 0.5f,
+                                        center = center,
+                                    )
+                                }
+                            },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = weatherVisual.icon,
+                        contentDescription = weatherVisual.label,
+                        tint = weatherVisual.tint,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.Start,
                 ) {
                     Text(
                         text = "$tempDisplay$unit",
                         style =
                             TextStyle(
-                                fontSize = 21.sp,
-                                lineHeight = 22.sp,
+                                fontSize = 25.sp,
+                                lineHeight = 26.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = (-0.4).sp,
                                 fontFeatureSettings = "tnum",
@@ -663,8 +681,8 @@ internal fun CompactTopStatusPill(
                         text = weatherVisual.label,
                         style =
                             TextStyle(
-                                fontSize = 11.5.sp,
-                                lineHeight = 13.sp,
+                                fontSize = 13.sp,
+                                lineHeight = 15.sp,
                                 fontWeight = FontWeight.Medium,
                                 letterSpacing = 0.2.sp,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f),
@@ -752,8 +770,8 @@ internal fun ClassicStackedSpeedometerCard(
     Row(
         modifier =
             modifier
-                .height(112.dp)
-                .widthIn(min = if (speedLimit != null) 132.dp else 76.dp)
+                .height(96.dp)
+                .widthIn(min = if (speedLimit != null) 118.dp else 68.dp)
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
                 .then(
                     if (overspeedBorderColor.alpha > 0.01f) {
@@ -766,7 +784,7 @@ internal fun ClassicStackedSpeedometerCard(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
         Column(
-            modifier = Modifier.widthIn(min = 52.dp),
+            modifier = Modifier.widthIn(min = 46.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
@@ -774,10 +792,10 @@ internal fun ClassicStackedSpeedometerCard(
                 text = shownSpeed.toString(),
                 style =
                     TextStyle(
-                        fontSize = 66.sp,
-                        lineHeight = 64.sp,
+                        fontSize = 54.sp,
+                        lineHeight = 52.sp,
                         fontWeight = FontWeight.Medium,
-                        letterSpacing = (-1.8).sp,
+                        letterSpacing = (-1.5).sp,
                         fontFeatureSettings = "tnum",
                         color = activeColor,
                         textAlign = TextAlign.Center,
@@ -795,8 +813,8 @@ internal fun ClassicStackedSpeedometerCard(
                 text = stringResource(if (useMph) R.string.unit_mph else R.string.unit_kmh).uppercase(Locale.US),
                 style =
                     TextStyle(
-                        fontSize = 12.5.sp,
-                        lineHeight = 14.sp,
+                        fontSize = 11.5.sp,
+                        lineHeight = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 1.2.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
@@ -807,7 +825,7 @@ internal fun ClassicStackedSpeedometerCard(
         }
 
         if (speedLimit != null) {
-            SpeedLimitBadge(speedLimit = speedLimit, size = 58.dp)
+            SpeedLimitBadge(speedLimit = speedLimit, size = 48.dp)
         }
     }
 }
@@ -911,8 +929,8 @@ internal fun SlimProgressTrack(
 
     Canvas(modifier = modifier.then(seekModifier)) {
         val centerY = size.height / 2f
-        val strokePx = 3.2.dp.toPx()
-        val thumbRadius = (if (isScrubbing) 6.0.dp else 4.2.dp).toPx()
+        val strokePx = 2.6.dp.toPx()
+        val thumbRadius = (if (isScrubbing) 5.5.dp else 3.8.dp).toPx()
         val clamped = progress.coerceIn(0f, 1f)
         val maxEndX = (size.width - thumbRadius).coerceAtLeast(thumbRadius)
         val fillEndX = (size.width * clamped).coerceIn(thumbRadius, maxEndX)
@@ -1254,10 +1272,8 @@ private fun WeatherForecastDialog(
     val hourFmt = remember(use24h, locale) { SimpleDateFormat(if (use24h) "HH:00" else "ha", locale) }
     val dayFmt = remember(locale) { SimpleDateFormat("EEE, d MMM", locale) }
     val sourceSubtitle =
-        remember(weather?.fetchedAtEpochMs, summary.stationId, summary.providerName, online, nowEpochMs) {
+        remember(weather?.fetchedAtEpochMs, online, nowEpochMs) {
             formatWeatherSourceSubtitle(
-                stationId = summary.stationId ?: weather?.stationId,
-                providerName = summary.providerName,
                 fetchedAtEpochMs = weather?.fetchedAtEpochMs,
                 online = online,
                 nowEpochMs = nowEpochMs,
@@ -1278,11 +1294,7 @@ private fun WeatherForecastDialog(
                         .heightIn(max = 460.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                            shape = RoundedCornerShape(16.dp),
-                        ).padding(20.dp)
+                        .padding(20.dp)
                         .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -1299,8 +1311,9 @@ private fun WeatherForecastDialog(
                             if (weather != null) {
                                 val headerVisual =
                                     resolveWeatherVisual(
-                                        weather.symbolCode,
+                                        symbolCode = weather.symbolCode,
                                         isNightFallback = isLocalNightHour(nowEpochMs),
+                                        windSpeedKmh = weather.windSpeedKmh,
                                     )
                                 Icon(
                                     imageVector = headerVisual.icon,
@@ -1425,15 +1438,23 @@ private fun WeatherForecastDialog(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
+                                            val isCurrentHour =
+                                                entry.timeEpochMs / 3_600_000L == nowEpochMs / 3_600_000L
                                             Text(
-                                                text = hourFmt.format(Date(entry.timeEpochMs)).lowercase(locale),
+                                                text =
+                                                    if (isCurrentHour) {
+                                                        "Now"
+                                                    } else {
+                                                        hourFmt.format(Date(entry.timeEpochMs)).lowercase(locale)
+                                                    },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                             val entryVisual =
                                                 resolveWeatherVisual(
-                                                    entry.symbolCode,
+                                                    symbolCode = entry.symbolCode,
                                                     isNightFallback = isLocalNightHour(entry.timeEpochMs),
+                                                    windSpeedKmh = entry.windSpeedKmh,
                                                 )
                                             Icon(
                                                 imageVector = entryVisual.icon,
@@ -1516,20 +1537,11 @@ private fun WeatherForecastDialog(
     }
 }
 
-private fun formatWeatherSourceSubtitle(
-    stationId: String?,
-    providerName: String,
+internal fun formatWeatherSourceSubtitle(
     fetchedAtEpochMs: Long?,
     online: Boolean,
     nowEpochMs: Long,
 ): String {
-    val providerLabel =
-        when {
-            !stationId.isNullOrBlank() -> "$stationId Live"
-            providerName == RegionalWeatherSource.MET_NORWAY.name -> "MET Norway"
-            providerName == "OPEN_METEO_ECMWF" -> "ECMWF"
-            else -> "Open-Meteo"
-        }
     val ageLabel =
         fetchedAtEpochMs
             ?.takeIf { it > 0L }
@@ -1544,7 +1556,6 @@ private fun formatWeatherSourceSubtitle(
             }.orEmpty()
     val parts =
         buildList {
-            if (providerLabel.isNotBlank()) add(providerLabel)
             if (!online) add("Offline cache")
             if (ageLabel.isNotBlank()) add(ageLabel)
         }
@@ -1633,6 +1644,7 @@ private fun isLocalNightHour(epochMs: Long): Boolean =
 internal fun resolveWeatherVisual(
     symbolCode: String,
     isNightFallback: Boolean = false,
+    windSpeedKmh: Double? = null,
 ): WeatherVisualSpec {
     val code = symbolCode.lowercase(Locale.US)
     val isNight =
@@ -1641,6 +1653,7 @@ internal fun resolveWeatherVisual(
             "day" in code -> false
             else -> isNightFallback
         }
+    val isWindy = windSpeedKmh != null && windSpeedKmh.isFinite() && windSpeedKmh >= WINDY_THRESHOLD_KMH
     return when {
         "thunder" in code -> {
             WeatherVisualSpec(Lucide.CloudLightning, "Storm", Color(0xFFFCD34D))
@@ -1698,6 +1711,10 @@ internal fun resolveWeatherVisual(
             WeatherVisualSpec(Lucide.CloudFog, "Foggy", Color(0xFFCBD5E1))
         }
 
+        isWindy -> {
+            WeatherVisualSpec(Lucide.Wind, "Windy", Color(0xFFBAE6FD))
+        }
+
         "clearsky" in code -> {
             if (isNight) {
                 WeatherVisualSpec(Lucide.Moon, "Clear", Color(0xFFCBD5E1))
@@ -1735,4 +1752,5 @@ internal fun resolveWeatherVisual(
 internal fun weatherSymbolIcon(
     symbolCode: String,
     isNightFallback: Boolean = false,
-): ImageVector = resolveWeatherVisual(symbolCode, isNightFallback).icon
+    windSpeedKmh: Double? = null,
+): ImageVector = resolveWeatherVisual(symbolCode, isNightFallback, windSpeedKmh).icon
