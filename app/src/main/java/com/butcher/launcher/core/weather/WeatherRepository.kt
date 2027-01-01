@@ -7,7 +7,6 @@ import com.butcher.launcher.core.common.HttpClients
 import com.butcher.launcher.core.common.ProcessSingleton
 import com.butcher.launcher.core.common.TrustedClock
 import com.butcher.launcher.core.common.butcherUserAgent
-import com.butcher.launcher.core.settings.WeatherProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -49,6 +48,23 @@ private const val MAX_METAR_BIAS_C = 5.0
 private const val MAX_METAR_AGE_MS = 3L * 60 * 60 * 1000L
 private const val KNOTS_TO_KMH = 1.852
 private const val GCC_STATION_MAX_KM = 85.0
+
+internal enum class RegionalWeatherSource {
+    OPEN_METEO_AUTO,
+    MET_NORWAY,
+}
+
+internal fun resolveRegionalWeatherOrder(
+    lat: Double,
+    lon: Double,
+): List<RegionalWeatherSource> {
+    val isNordicRegion = lat in 54.0..72.0 && lon in 3.0..32.0
+    return if (isNordicRegion) {
+        listOf(RegionalWeatherSource.MET_NORWAY, RegionalWeatherSource.OPEN_METEO_AUTO)
+    } else {
+        listOf(RegionalWeatherSource.OPEN_METEO_AUTO, RegionalWeatherSource.MET_NORWAY)
+    }
+}
 
 private data class AirportStation(
     val icao: String,
@@ -115,7 +131,6 @@ internal class WeatherRepository private constructor(
         lat: Double,
         lon: Double,
         online: Boolean,
-        provider: WeatherProvider = WeatherProvider.LIVE_METAR_OPEN_METEO,
         metered: Boolean = false,
         force: Boolean = false,
         nowEpochMs: Long = System.currentTimeMillis(),
@@ -125,41 +140,38 @@ internal class WeatherRepository private constructor(
         val locationMoved =
             existing != null &&
                 (abs(existing.lat - lat) > LOCATION_SHIFT_DEG || abs(existing.lon - lon) > LOCATION_SHIFT_DEG)
-        val providerChanged = existing != null && existing.provider != provider.name
         val intervalMs = if (metered) METERED_REFRESH_INTERVAL_MS else WIFI_REFRESH_INTERVAL_MS
         val isStale = existing == null || nowEpochMs - existing.fetchedAtEpochMs >= intervalMs
 
-        if (!online || (!force && !isStale && !locationMoved && !providerChanged)) {
+        if (!online || (!force && !isStale && !locationMoved)) {
             return existing?.let { resolveSnapshotFromForecast(it, nowEpochMs) }
         }
 
-        val orderedProviders =
-            when (provider) {
-                WeatherProvider.LIVE_METAR_OPEN_METEO -> {
-                    listOf(WeatherProvider.LIVE_METAR_OPEN_METEO, WeatherProvider.MET_NORWAY)
-                }
-
-                WeatherProvider.OPEN_METEO_ECMWF -> {
-                    listOf(WeatherProvider.OPEN_METEO_ECMWF, WeatherProvider.MET_NORWAY)
-                }
-
-                WeatherProvider.MET_NORWAY -> {
-                    listOf(WeatherProvider.MET_NORWAY, WeatherProvider.OPEN_METEO_ECMWF)
-                }
-            }
+        val orderedSources = resolveRegionalWeatherOrder(lat, lon)
 
         return withContext(Dispatchers.IO) {
-            for (candidate in orderedProviders) {
-                val (entries, stationId) = fetchFromProvider(candidate, lat, lon, nowEpochMs)
-                if (entries.isNotEmpty()) {
+            for (source in orderedSources) {
+                val baseEntries =
+                    when (source) {
+                        RegionalWeatherSource.OPEN_METEO_AUTO -> fetchOpenMeteo(lat, lon, nowEpochMs)
+                        RegionalWeatherSource.MET_NORWAY -> fetchMetNorway(lat, lon, nowEpochMs)
+                    }
+                if (baseEntries.isNotEmpty()) {
+                    val metar = fetchNearestMetarOrNull(lat, lon, nowEpochMs)
+                    val calibratedEntries =
+                        if (metar != null) {
+                            applyMetarObservation(baseEntries, metar, nowEpochMs)
+                        } else {
+                            baseEntries
+                        }
                     val updated =
                         PersistedForecast(
                             lat = lat,
                             lon = lon,
                             fetchedAtEpochMs = nowEpochMs,
-                            provider = candidate.name,
-                            stationId = stationId,
-                            entries = entries,
+                            provider = source.name,
+                            stationId = metar?.icao,
+                            entries = calibratedEntries,
                         )
                     writeForecastToDisk(updated)
                     cachedForecast = updated
@@ -171,52 +183,19 @@ internal class WeatherRepository private constructor(
         }
     }
 
-    private fun fetchFromProvider(
-        provider: WeatherProvider,
-        lat: Double,
-        lon: Double,
-        nowEpochMs: Long,
-    ): Pair<List<WeatherForecastEntry>, String?> {
-        if (provider == WeatherProvider.LIVE_METAR_OPEN_METEO) {
-            val baseEntries = fetchOpenMeteo(lat, lon, nowEpochMs, useEcmwf = false)
-            if (baseEntries.isEmpty()) return emptyList<WeatherForecastEntry>() to null
-            val metar = fetchNearestMetarOrNull(lat, lon, nowEpochMs)
-            if (metar == null) return baseEntries to null
-            val calibrated = applyMetarObservation(baseEntries, metar, nowEpochMs)
-            return calibrated to metar.icao
-        }
-        return when (provider) {
-            WeatherProvider.OPEN_METEO_ECMWF -> {
-                val ecmwf = fetchOpenMeteo(lat, lon, nowEpochMs, useEcmwf = true)
-                val entries = ecmwf.ifEmpty { fetchOpenMeteo(lat, lon, nowEpochMs, useEcmwf = false) }
-                entries to null
-            }
-
-            WeatherProvider.MET_NORWAY -> {
-                fetchMetNorway(lat, lon, nowEpochMs) to null
-            }
-
-            WeatherProvider.LIVE_METAR_OPEN_METEO -> {
-                emptyList<WeatherForecastEntry>() to null
-            }
-        }
-    }
-
     private fun fetchOpenMeteo(
         lat: Double,
         lon: Double,
         nowEpochMs: Long,
-        useEcmwf: Boolean = false,
     ): List<WeatherForecastEntry> {
         val latStr = String.format(Locale.US, "%.4f", lat)
         val lonStr = String.format(Locale.US, "%.4f", lon)
-        val modelParam = if (useEcmwf) "&models=ecmwf_ifs" else ""
         val url =
             "$OPEN_METEO_FORECAST_URL?latitude=$latStr&longitude=$lonStr" +
                 "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day" +
                 "&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day" +
-                "&forecast_days=7&timeformat=unixtime&timezone=UTC$modelParam"
-        val body = executeGetOrNull(url, if (useEcmwf) "OPEN_METEO_ECMWF" else "OPEN_METEO") ?: return emptyList()
+                "&forecast_days=7&timeformat=unixtime&timezone=UTC"
+        val body = executeGetOrNull(url, "OPEN_METEO") ?: return emptyList()
         return parseOpenMeteoForecast7d(body, nowEpochMs)
     }
 
@@ -357,7 +336,7 @@ internal data class PersistedForecast(
     val lat: Double,
     val lon: Double,
     val fetchedAtEpochMs: Long,
-    val provider: String = WeatherProvider.LIVE_METAR_OPEN_METEO.name,
+    val provider: String = RegionalWeatherSource.OPEN_METEO_AUTO.name,
     val stationId: String? = null,
     val entries: List<WeatherForecastEntry>,
 )
@@ -471,9 +450,19 @@ private fun applyMetarObservation(
     val closestTime = tempAdjusted.minByOrNull { abs(it.timeEpochMs - nowEpochMs) }?.timeEpochMs ?: return tempAdjusted
     return tempAdjusted.map { entry ->
         if (entry.timeEpochMs == closestTime) {
+            val resolvedSymbol =
+                metar.symbolOverride?.let { override ->
+                    val suffix =
+                        when {
+                            entry.symbolCode.endsWith("_night") -> "_night"
+                            entry.symbolCode.endsWith("_day") -> "_day"
+                            else -> ""
+                        }
+                    override + suffix
+                } ?: entry.symbolCode
             entry.copy(
                 windSpeedKmh = metar.windSpeedKmh ?: entry.windSpeedKmh,
-                symbolCode = metar.symbolOverride ?: entry.symbolCode,
+                symbolCode = resolvedSymbol,
             )
         } else {
             entry
@@ -490,27 +479,18 @@ private fun metarWxToSymbolOverride(wxString: String?): String? {
             .orEmpty()
     if (tokens.isEmpty()) return null
     return when {
-        tokens.any { "TS" in it } -> {
-            "thunderstorm"
-        }
-
-        tokens.any { "RA" in it || "SHRA" in it } -> {
-            "rain"
-        }
-
-        tokens.any { "DZ" in it } -> {
-            "drizzle"
-        }
-
-        tokens.any {
-            "DU" in it || "SA" in it || "SS" in it || "DS" in it || "HZ" in it || "FG" in it || "BR" in it
-        } -> {
-            "fog"
-        }
-
-        else -> {
-            null
-        }
+        tokens.any { "TS" in it } -> "thunderstorm"
+        tokens.any { it.startsWith("+") && ("RA" in it || "SHRA" in it) } -> "heavyrain"
+        tokens.any { it.startsWith("-") && ("RA" in it || "SHRA" in it) } -> "lightrain"
+        tokens.any { "SHRA" in it } -> "rainshowers"
+        tokens.any { "RA" in it } -> "rain"
+        tokens.any { "DZ" in it } -> "drizzle"
+        tokens.any { "SN" in it || "SG" in it } -> "snow"
+        tokens.any { "PL" in it || "GR" in it || "GS" in it } -> "sleet"
+        tokens.any { "DU" in it || "SA" in it || "SS" in it || "DS" in it } -> "dust"
+        tokens.any { "HZ" in it } -> "haze"
+        tokens.any { "FG" in it || "BR" in it } -> "fog"
+        else -> null
     }
 }
 
@@ -653,21 +633,27 @@ internal fun parseOpenMeteoForecast7d(
         emptyList()
     }
 
-private fun wmoToSymbolCode(
+internal fun wmoToSymbolCode(
     wmoCode: Int,
     isDay: Boolean,
-): String =
-    when (wmoCode) {
-        0 -> if (isDay) "clearsky_day" else "clearsky_night"
-        1, 2 -> if (isDay) "partlycloudy_day" else "fair_night"
-        3 -> "cloudy"
-        45, 48 -> "fog"
-        51, 53, 55, 56, 57 -> "drizzle"
-        61, 63, 65, 66, 67, 80, 81, 82 -> "rain"
-        71, 73, 75, 77, 85, 86 -> "snow"
-        95, 96, 99 -> "thunderstorm"
-        else -> if (isDay) "partlycloudy_day" else "fair_night"
+): String {
+    val suffix = if (isDay) "_day" else "_night"
+    return when (wmoCode) {
+        0 -> "clearsky$suffix"
+        1 -> "fair$suffix"
+        2 -> "partlycloudy$suffix"
+        3 -> "cloudy$suffix"
+        45, 48 -> "fog$suffix"
+        51, 53, 55, 56, 57 -> "drizzle$suffix"
+        61 -> "lightrain$suffix"
+        63, 66, 67 -> "rain$suffix"
+        65 -> "heavyrain$suffix"
+        80, 81, 82 -> "rainshowers$suffix"
+        71, 73, 75, 77, 85, 86 -> "snow$suffix"
+        95, 96, 99 -> "thunderstorm$suffix"
+        else -> "partlycloudy$suffix"
     }
+}
 
 internal fun parseMetNorwayForecast7d(
     json: String,
@@ -741,7 +727,7 @@ internal fun readForecastFromDisk(rawJson: String): PersistedForecast? =
         val lat = obj["lat"]?.jsonPrimitive?.doubleOrNull ?: return null
         val lon = obj["lon"]?.jsonPrimitive?.doubleOrNull ?: return null
         val fetchedAt = obj["fetchedAt"]?.jsonPrimitive?.longOrNull ?: return null
-        val provider = obj["provider"]?.jsonPrimitive?.content ?: WeatherProvider.MET_NORWAY.name
+        val provider = obj["provider"]?.jsonPrimitive?.content ?: RegionalWeatherSource.MET_NORWAY.name
         val stationId = obj["stationId"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
         val arr = obj["entries"] as? JsonArray ?: return null
         val entries = ArrayList<WeatherForecastEntry>(arr.size)

@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -63,7 +64,6 @@ import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.X
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -327,8 +327,9 @@ private fun AppGridItem(
                 .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val resolvedIcon = iconBitmap
+        val platformLocale = LocalLocale.current.platformLocale
         Box(contentAlignment = Alignment.TopEnd) {
-            val resolvedIcon = iconBitmap
             if (resolvedIcon != null) {
                 Image(
                     bitmap = resolvedIcon,
@@ -345,10 +346,7 @@ private fun AppGridItem(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text =
-                            app.label
-                                .take(1)
-                                .uppercase(androidx.compose.ui.platform.LocalLocale.current.platformLocale),
+                        text = app.label.take(1).uppercase(platformLocale),
                         style = MaterialTheme.typography.titleLarge,
                     )
                 }

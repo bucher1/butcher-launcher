@@ -1,8 +1,5 @@
 package com.butcher.launcher.ui.dashboard
 
-import android.graphics.Paint
-import android.graphics.Rect
-import android.graphics.Typeface
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -14,8 +11,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -59,7 +53,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -67,9 +60,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -83,7 +77,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -95,23 +88,18 @@ import com.butcher.launcher.R
 import com.butcher.launcher.core.apps.AppEntry
 import com.butcher.launcher.core.apps.DockShortcutKind
 import com.butcher.launcher.core.common.celsiusToDisplayTemp
-import com.butcher.launcher.core.common.mpsToDisplaySpeed
 import com.butcher.launcher.core.map.GccRegion
 import com.butcher.launcher.core.map.OfflineMapTileCache
 import com.butcher.launcher.core.settings.ButcherSettings
 import com.butcher.launcher.core.settings.ClockFormatPreference
-import com.butcher.launcher.core.settings.StatusBarStyle
-import com.butcher.launcher.core.settings.StatusFontStyle
-import com.butcher.launcher.core.settings.WeatherProvider
+import com.butcher.launcher.core.weather.RegionalWeatherSource
 import com.butcher.launcher.core.weather.WeatherForecastSummary
 import com.butcher.launcher.core.weather.WeatherSnapshot
 import com.butcher.launcher.ui.drawer.AppDrawerSheet
 import com.butcher.launcher.ui.map.ButcherMapView
 import com.butcher.launcher.ui.map.MapCameraParams
-import com.butcher.launcher.ui.map.MapColorOverrides
 import com.butcher.launcher.ui.settings.SettingsSheet
 import com.butcher.launcher.ui.theme.LocalButcherGlassConfig
-import com.butcher.launcher.ui.theme.LocalButcherThemeSpec
 import com.butcher.launcher.ui.theme.butcherGlass
 import com.composables.icons.lucide.Bell
 import com.composables.icons.lucide.Car
@@ -120,9 +108,13 @@ import com.composables.icons.lucide.Cloud
 import com.composables.icons.lucide.CloudDrizzle
 import com.composables.icons.lucide.CloudFog
 import com.composables.icons.lucide.CloudLightning
+import com.composables.icons.lucide.CloudMoon
+import com.composables.icons.lucide.CloudMoonRain
 import com.composables.icons.lucide.CloudRain
+import com.composables.icons.lucide.CloudRainWind
 import com.composables.icons.lucide.CloudSnow
 import com.composables.icons.lucide.CloudSun
+import com.composables.icons.lucide.CloudSunRain
 import com.composables.icons.lucide.House
 import com.composables.icons.lucide.LocateFixed
 import com.composables.icons.lucide.Lucide
@@ -134,22 +126,23 @@ import com.composables.icons.lucide.Navigation
 import com.composables.icons.lucide.Phone
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RefreshCw
-import com.composables.icons.lucide.RotateCcw
 import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.Tv
+import com.composables.icons.lucide.Wind
 import com.composables.icons.lucide.X
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val MAP_CONTROLS_HIDE_MS = 6_000L
-private const val PARK_SUMMARY_DISPLAY_MS = 5_500L
 
 @Composable
 internal fun DashboardScreen(
@@ -166,8 +159,6 @@ internal fun DashboardScreen(
     onUninstallApp: (String) -> Unit,
     onOpenHomeLauncherSettings: () -> Unit,
     onCompleteOnboarding: () -> Unit,
-    onResetTrip: () -> Unit,
-    onDismissParkTripSummary: () -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
     onLaunchDockShortcut: (DockShortcutKind) -> Unit,
     onMusicPlayPause: () -> Unit,
@@ -188,7 +179,6 @@ internal fun DashboardScreen(
     var showDrawer by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showWeatherForecast by remember { mutableStateOf(false) }
-    var showTripStats by remember { mutableStateOf(false) }
     var isFollowing by remember { mutableStateOf(true) }
     var mapBearingDeg by remember { mutableFloatStateOf(0f) }
     var recenterNonce by remember { mutableIntStateOf(0) }
@@ -299,15 +289,6 @@ internal fun DashboardScreen(
             leftSafeFraction = mapLeftSafe,
             speedMps = state.speedMps,
             mapStylePreset = state.settings.mapStylePreset,
-            colorOverrides =
-                MapColorOverrides(
-                    vehicleHex = state.settings.mapVehicleColorHex,
-                    roadMajorHex = state.settings.mapRoadMajorColorHex,
-                    roadMinorHex = state.settings.mapRoadMinorColorHex,
-                    backgroundHex = state.settings.mapBackgroundColorHex,
-                    waterHex = state.settings.mapWaterColorHex,
-                    buildingHex = state.settings.mapBuildingColorHex,
-                ),
             clockSyncNonce = state.clockSyncNonce,
             modifier = Modifier.fillMaxSize().hazeSource(hazeState),
         )
@@ -352,30 +333,16 @@ internal fun DashboardScreen(
             ) {
                 ScaledWidget(scale = state.settings.effectiveScale(state.settings.statusBarScale)) {
                     Row(
-                        modifier = Modifier.padding(start = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        when (state.settings.statusBarStyle) {
-                            StatusBarStyle.FLOATING_STACK -> {
-                                BorderlessTopStatus(
-                                    nowEpochMs = state.nowEpochMs,
-                                    settings = state.settings,
-                                    weather = state.weather,
-                                    onWeatherClick = onWeatherClick,
-                                )
-                            }
-
-                            StatusBarStyle.COMPACT_PILL -> {
-                                CompactTopStatusPill(
-                                    nowEpochMs = state.nowEpochMs,
-                                    settings = state.settings,
-                                    weather = state.weather,
-                                    hazeState = hazeState,
-                                    onWeatherClick = onWeatherClick,
-                                )
-                            }
-                        }
+                        CompactTopStatusPill(
+                            nowEpochMs = state.nowEpochMs,
+                            settings = state.settings,
+                            weather = state.weather,
+                            hazeState = hazeState,
+                            onWeatherClick = onWeatherClick,
+                        )
                         if (!state.hasLocationPermission) {
                             GraphiteLocationPromptPill(
                                 hazeState = hazeState,
@@ -395,7 +362,6 @@ internal fun DashboardScreen(
                     SpeedometerCardHost(
                         state = state,
                         hazeState = hazeState,
-                        onClick = { showTripStats = true },
                     )
                     AnimatedVisibility(
                         visible = showLeftMusic,
@@ -433,33 +399,6 @@ internal fun DashboardScreen(
                         onToggleNorthUp = onToggleNorthUp,
                         onZoomIn = onZoomIn,
                         onZoomOut = onZoomOut,
-                    )
-                }
-            }
-
-            val parkSummary = state.parkTripSummary
-            val latestOnDismissParkTripSummary by rememberUpdatedState(onDismissParkTripSummary)
-            LaunchedEffect(parkSummary?.completedAtElapsedMs) {
-                if (parkSummary != null) {
-                    delay(PARK_SUMMARY_DISPLAY_MS)
-                    latestOnDismissParkTripSummary()
-                }
-            }
-            AnimatedVisibility(
-                visible = parkSummary != null,
-                enter = fadeIn() + slideInVertically { -it / 2 },
-                exit = fadeOut() + slideOutVertically { -it / 2 },
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
-            ) {
-                parkSummary?.let { summary ->
-                    ParkTripSummaryPill(
-                        summary = summary,
-                        useMph = state.useMph,
-                        hazeState = hazeState,
-                        onClick = {
-                            onDismissParkTripSummary()
-                            showTripStats = true
-                        },
                     )
                 }
             }
@@ -526,15 +465,6 @@ internal fun DashboardScreen(
         )
     }
 
-    if (showTripStats) {
-        TripStatsDialog(
-            tripStats = state.tripStats,
-            useMph = state.useMph,
-            onResetTrip = onResetTrip,
-            onDismiss = { showTripStats = false },
-        )
-    }
-
     if (showDrawer) {
         AppDrawerSheet(
             apps = state.installedApps,
@@ -565,144 +495,6 @@ internal fun ScaledWidget(
 }
 
 @Composable
-internal fun BorderlessTopStatus(
-    nowEpochMs: Long,
-    settings: ButcherSettings,
-    weather: WeatherSnapshot?,
-    onWeatherClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val themeSpec = LocalButcherThemeSpec.current
-    val clock = rememberClockDisplayParts(nowEpochMs, settings.clockFormat)
-    val isFemtoFont = settings.statusFontStyle == StatusFontStyle.FEMTO_CLEAN
-    val textShadow =
-        Shadow(
-            color =
-                if (themeSpec.isDark) {
-                    Color.Black.copy(alpha = 0.65f)
-                } else {
-                    Color.White.copy(alpha = 0.85f)
-                },
-            offset = Offset(0f, 1.5f),
-            blurRadius = 6f,
-        )
-
-    val density = LocalDensity.current
-    val firstClockChar = clock.timeDigits
-        .firstOrNull()
-        ?.toString()
-        .orEmpty()
-    val clockLeftBearingPx =
-        remember(firstClockChar, isFemtoFont, density) {
-            if (firstClockChar.isEmpty()) {
-                0
-            } else {
-                val paint =
-                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        textSize = with(density) { 42.sp.toPx() }
-                        typeface =
-                            Typeface.create(
-                                Typeface.SANS_SERIF,
-                                if (isFemtoFont) 300 else 700,
-                                false,
-                            )
-                    }
-                val bounds = Rect()
-                paint.getTextBounds(firstClockChar, 0, 1, bounds)
-                bounds.left.coerceAtLeast(0)
-            }
-        }
-
-    Column(
-        modifier = modifier.padding(start = 4.dp, end = 12.dp, top = 2.dp, bottom = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        horizontalAlignment = Alignment.Start,
-    ) {
-        Row(
-            modifier = Modifier.offset { IntOffset(-clockLeftBearingPx, 0) },
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Text(
-                text = clock.timeDigits,
-                style =
-                    TextStyle(
-                        fontSize = 42.sp,
-                        fontWeight = if (isFemtoFont) FontWeight.Light else FontWeight.Bold,
-                        letterSpacing = if (isFemtoFont) 0.sp else (-0.8).sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        shadow = textShadow,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    ),
-            )
-            if (clock.amPm.isNotEmpty()) {
-                Text(
-                    text = clock.amPm,
-                    style =
-                        TextStyle(
-                            fontSize = 17.sp,
-                            fontWeight = if (isFemtoFont) FontWeight.Normal else FontWeight.Medium,
-                            letterSpacing = 0.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            shadow = textShadow,
-                        ),
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
-            }
-        }
-
-        if (settings.showDateWithClock) {
-            Text(
-                text = clock.dateText,
-                style =
-                    TextStyle(
-                        fontSize = 15.sp,
-                        fontWeight = if (isFemtoFont) FontWeight.Normal else FontWeight.Medium,
-                        letterSpacing = if (isFemtoFont) 0.sp else 0.6.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        shadow = textShadow,
-                    ),
-            )
-        }
-
-        if (settings.showWeather && weather != null) {
-            val useF = settings.resolveUseFahrenheit()
-            val tempDisplay = celsiusToDisplayTemp(weather.temperatureC, useF)
-            val unit = if (useF) "°F" else "°C"
-            Row(
-                modifier =
-                    Modifier
-                        .padding(top = 3.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onWeatherClick)
-                        .padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                Icon(
-                    imageVector = weatherSymbolIcon(weather.symbolCode),
-                    contentDescription = "Weather forecast",
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = "$tempDisplay$unit",
-                    style =
-                        TextStyle(
-                            fontSize = 18.sp,
-                            fontWeight = if (isFemtoFont) FontWeight.Normal else FontWeight.SemiBold,
-                            letterSpacing = 0.sp,
-                            fontFeatureSettings = "tnum",
-                            color = MaterialTheme.colorScheme.onSurface,
-                            shadow = textShadow,
-                        ),
-                )
-            }
-        }
-    }
-}
-
-@Composable
 internal fun CompactTopStatusPill(
     nowEpochMs: Long,
     settings: ButcherSettings,
@@ -712,72 +504,112 @@ internal fun CompactTopStatusPill(
     modifier: Modifier = Modifier,
 ) {
     val clock = rememberClockDisplayParts(nowEpochMs, settings.clockFormat)
-    val isFemtoFont = settings.statusFontStyle == StatusFontStyle.FEMTO_CLEAN
     val pillShape = RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
-    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
+    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    val isNightFallback = isLocalNightHour(nowEpochMs)
+    val weatherVisual =
+        if (settings.showWeather && weather != null) {
+            resolveWeatherVisual(weather.symbolCode, isNightFallback = isNightFallback)
+        } else {
+            null
+        }
+    val ambientWeatherGlow by
+        animateColorAsState(
+            targetValue = weatherVisual?.tint ?: Color.Transparent,
+            animationSpec = tween(durationMillis = 450),
+            label = "statusWeatherGlow",
+        )
 
     Row(
         modifier =
             modifier
+                .heightIn(min = 64.dp)
                 .butcherGlass(shape = pillShape, hazeState = hazeState)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .clip(pillShape)
+                .drawBehind {
+                    if (ambientWeatherGlow.alpha > 0.005f) {
+                        drawRect(
+                            brush =
+                                Brush.radialGradient(
+                                    colors =
+                                        listOf(
+                                            ambientWeatherGlow.copy(alpha = ambientWeatherGlow.alpha * 0.11f),
+                                            ambientWeatherGlow.copy(alpha = ambientWeatherGlow.alpha * 0.03f),
+                                            Color.Transparent,
+                                        ),
+                                    center = Offset(x = size.width * 0.78f, y = size.height * 0.5f),
+                                    radius = size.height * 1.45f,
+                                ),
+                        )
+                    }
+                }.padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Column(
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.Start,
         ) {
-            Text(
-                text = clock.timeDigits,
-                style =
-                    TextStyle(
-                        fontSize = 22.sp,
-                        fontWeight = if (isFemtoFont) FontWeight.Normal else FontWeight.Bold,
-                        letterSpacing = if (isFemtoFont) 0.sp else (-0.4).sp,
-                        fontFeatureSettings = "tnum",
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                maxLines = 1,
-            )
-            if (clock.amPm.isNotEmpty()) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text(
-                    text = clock.amPm,
+                    text = clock.timeDigits,
                     style =
                         TextStyle(
-                            fontSize = 12.sp,
-                            fontWeight = if (isFemtoFont) FontWeight.Normal else FontWeight.Medium,
-                            letterSpacing = 0.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 26.sp,
+                            lineHeight = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.6).sp,
+                            fontFeatureSettings = "tnum",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            lineHeightStyle =
+                                LineHeightStyle(
+                                    alignment = LineHeightStyle.Alignment.Center,
+                                    trim = LineHeightStyle.Trim.Both,
+                                ),
                         ),
-                    modifier = Modifier.padding(bottom = 2.dp),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                if (clock.amPm.isNotEmpty()) {
+                    Text(
+                        text = clock.amPm,
+                        style =
+                            TextStyle(
+                                fontSize = 12.5.sp,
+                                lineHeight = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.2.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            ),
+                        modifier = Modifier.padding(bottom = 2.dp),
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            if (settings.showDateWithClock) {
+                Text(
+                    text = clock.dateText,
+                    style =
+                        TextStyle(
+                            fontSize = 11.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
                     maxLines = 1,
                 )
             }
         }
 
-        if (settings.showDateWithClock) {
-            Box(
-                modifier =
-                    Modifier
-                        .width(1.dp)
-                        .height(16.dp)
-                        .background(dividerColor),
-            )
-            Text(
-                text = clock.dateText,
-                style =
-                    TextStyle(
-                        fontSize = 13.sp,
-                        fontWeight = if (isFemtoFont) FontWeight.Normal else FontWeight.Medium,
-                        letterSpacing = if (isFemtoFont) 0.sp else 0.4.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                maxLines = 1,
-            )
-        }
-
-        if (settings.showWeather && weather != null) {
+        if (weather != null && weatherVisual != null) {
             val useF = settings.resolveUseFahrenheit()
             val tempDisplay = celsiusToDisplayTemp(weather.temperatureC, useF)
             val unit = if (useF) "°F" else "°C"
@@ -785,36 +617,62 @@ internal fun CompactTopStatusPill(
                 modifier =
                     Modifier
                         .width(1.dp)
-                        .height(16.dp)
+                        .height(34.dp)
                         .background(dividerColor),
             )
             Row(
                 modifier =
                     Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable(onClick = onWeatherClick)
-                        .padding(horizontal = 2.dp, vertical = 1.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    imageVector = weatherSymbolIcon(weather.symbolCode),
-                    contentDescription = "Weather forecast",
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
-                    modifier = Modifier.size(18.dp),
+                    imageVector = weatherVisual.icon,
+                    contentDescription = weatherVisual.label,
+                    tint = weatherVisual.tint,
+                    modifier = Modifier.size(26.dp),
                 )
-                Text(
-                    text = "$tempDisplay$unit",
-                    style =
-                        TextStyle(
-                            fontSize = 18.sp,
-                            fontWeight = if (isFemtoFont) FontWeight.Normal else FontWeight.SemiBold,
-                            letterSpacing = 0.sp,
-                            fontFeatureSettings = "tnum",
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                    maxLines = 1,
-                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.Start,
+                ) {
+                    Text(
+                        text = "$tempDisplay$unit",
+                        style =
+                            TextStyle(
+                                fontSize = 21.sp,
+                                lineHeight = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.4).sp,
+                                fontFeatureSettings = "tnum",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                lineHeightStyle =
+                                    LineHeightStyle(
+                                        alignment = LineHeightStyle.Alignment.Center,
+                                        trim = LineHeightStyle.Trim.Both,
+                                    ),
+                            ),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Text(
+                        text = weatherVisual.label,
+                        style =
+                            TextStyle(
+                                fontSize = 11.5.sp,
+                                lineHeight = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.2.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f),
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            ),
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -824,7 +682,6 @@ internal fun CompactTopStatusPill(
 private fun SpeedometerCardHost(
     state: DashboardUiState,
     hazeState: HazeState,
-    onClick: () -> Unit,
 ) {
     ScaledWidget(scale = state.settings.effectiveScale(state.settings.speedometerScale)) {
         ClassicStackedSpeedometerCard(
@@ -834,7 +691,6 @@ private fun SpeedometerCardHost(
             speedLimit = state.speedLimitDisplay,
             overspeedBufferUnits = state.settings.overspeedBufferUnits,
             hazeState = hazeState,
-            onClick = onClick,
         )
     }
 }
@@ -872,7 +728,6 @@ internal fun ClassicStackedSpeedometerCard(
     speedLimit: Int?,
     overspeedBufferUnits: Int,
     hazeState: HazeState,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val shownSpeed = rememberSmoothSpeed(speedFloat)
@@ -897,8 +752,8 @@ internal fun ClassicStackedSpeedometerCard(
     Row(
         modifier =
             modifier
-                .height(96.dp)
-                .widthIn(min = if (speedLimit != null) 168.dp else 108.dp)
+                .height(112.dp)
+                .widthIn(min = if (speedLimit != null) 132.dp else 76.dp)
                 .butcherGlass(shape = cardShape, hazeState = hazeState)
                 .then(
                     if (overspeedBorderColor.alpha > 0.01f) {
@@ -906,13 +761,12 @@ internal fun ClassicStackedSpeedometerCard(
                     } else {
                         Modifier
                     },
-                ).clickable(onClick = onClick)
-                .padding(horizontal = 18.dp, vertical = 10.dp),
+                ).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
         Column(
-            modifier = Modifier.widthIn(min = 74.dp),
+            modifier = Modifier.widthIn(min = 52.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
@@ -920,10 +774,10 @@ internal fun ClassicStackedSpeedometerCard(
                 text = shownSpeed.toString(),
                 style =
                     TextStyle(
-                        fontSize = 54.sp,
-                        lineHeight = 54.sp,
+                        fontSize = 66.sp,
+                        lineHeight = 64.sp,
                         fontWeight = FontWeight.Medium,
-                        letterSpacing = (-1.4).sp,
+                        letterSpacing = (-1.8).sp,
                         fontFeatureSettings = "tnum",
                         color = activeColor,
                         textAlign = TextAlign.Center,
@@ -941,10 +795,10 @@ internal fun ClassicStackedSpeedometerCard(
                 text = stringResource(if (useMph) R.string.unit_mph else R.string.unit_kmh).uppercase(Locale.US),
                 style =
                     TextStyle(
-                        fontSize = 11.5.sp,
-                        lineHeight = 13.sp,
+                        fontSize = 12.5.sp,
+                        lineHeight = 14.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.4.sp,
+                        letterSpacing = 1.2.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                     ),
@@ -953,7 +807,7 @@ internal fun ClassicStackedSpeedometerCard(
         }
 
         if (speedLimit != null) {
-            SpeedLimitBadge(speedLimit = speedLimit, size = 50.dp)
+            SpeedLimitBadge(speedLimit = speedLimit, size = 58.dp)
         }
     }
 }
@@ -1443,16 +1297,26 @@ private fun WeatherForecastDialog(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             if (weather != null) {
+                                val headerVisual =
+                                    resolveWeatherVisual(
+                                        weather.symbolCode,
+                                        isNightFallback = isLocalNightHour(nowEpochMs),
+                                    )
                                 Icon(
-                                    imageVector = weatherSymbolIcon(weather.symbolCode),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(26.dp),
+                                    imageVector = headerVisual.icon,
+                                    contentDescription = headerVisual.label,
+                                    tint = headerVisual.tint,
+                                    modifier = Modifier.size(28.dp),
                                 )
                                 Text(
                                     text = "${celsiusToDisplayTemp(weather.temperatureC, useFahrenheit)}$unit",
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = headerVisual.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             } else {
                                 Text(
@@ -1566,10 +1430,15 @@ private fun WeatherForecastDialog(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
+                                            val entryVisual =
+                                                resolveWeatherVisual(
+                                                    entry.symbolCode,
+                                                    isNightFallback = isLocalNightHour(entry.timeEpochMs),
+                                                )
                                             Icon(
-                                                imageVector = weatherSymbolIcon(entry.symbolCode),
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurface,
+                                                imageVector = entryVisual.icon,
+                                                contentDescription = entryVisual.label,
+                                                tint = entryVisual.tint,
                                                 modifier = Modifier.size(18.dp),
                                             )
                                             Text(
@@ -1613,10 +1482,11 @@ private fun WeatherForecastDialog(
                                             fontWeight = if (idx == 0) FontWeight.SemiBold else FontWeight.Normal,
                                             modifier = Modifier.weight(1f),
                                         )
+                                        val dayVisual = resolveWeatherVisual(day.symbolCode, isNightFallback = false)
                                         Icon(
-                                            imageVector = weatherSymbolIcon(day.symbolCode),
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            imageVector = dayVisual.icon,
+                                            contentDescription = dayVisual.label,
+                                            tint = dayVisual.tint,
                                             modifier = Modifier.size(16.dp),
                                         )
                                         Spacer(modifier = Modifier.width(12.dp))
@@ -1654,22 +1524,11 @@ private fun formatWeatherSourceSubtitle(
     nowEpochMs: Long,
 ): String {
     val providerLabel =
-        when (providerName) {
-            WeatherProvider.LIVE_METAR_OPEN_METEO.name -> {
-                if (!stationId.isNullOrBlank()) "$stationId Live" else "Open-Meteo"
-            }
-
-            WeatherProvider.OPEN_METEO_ECMWF.name -> {
-                "ECMWF"
-            }
-
-            WeatherProvider.MET_NORWAY.name -> {
-                "MET Norway"
-            }
-
-            else -> {
-                stationId.orEmpty()
-            }
+        when {
+            !stationId.isNullOrBlank() -> "$stationId Live"
+            providerName == RegionalWeatherSource.MET_NORWAY.name -> "MET Norway"
+            providerName == "OPEN_METEO_ECMWF" -> "ECMWF"
+            else -> "Open-Meteo"
         }
     val ageLabel =
         fetchedAtEpochMs
@@ -1690,216 +1549,6 @@ private fun formatWeatherSourceSubtitle(
             if (ageLabel.isNotBlank()) add(ageLabel)
         }
     return parts.joinToString(" · ")
-}
-
-@Composable
-private fun ParkTripSummaryPill(
-    summary: CompletedTripSummary,
-    useMph: Boolean,
-    hazeState: HazeState,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(999.dp)
-    val distanceText =
-        if (useMph) {
-            String.format(Locale.US, "%.1f mi", summary.distanceMeters / 1609.344)
-        } else {
-            String.format(Locale.US, "%.1f km", summary.distanceMeters / 1000.0)
-        }
-    val totalMin = (summary.durationMs / 60_000L).coerceAtLeast(1L)
-    val timeText =
-        if (totalMin >= 60L) {
-            "${totalMin / 60L}h ${totalMin % 60L}m"
-        } else {
-            "$totalMin min"
-        }
-    val speedUnit = if (useMph) "mph" else "km/h"
-    val avgDisplay = mpsToDisplaySpeed(summary.avgSpeedMps, useMph)
-    val maxDisplay = mpsToDisplaySpeed(summary.maxSpeedMps, useMph)
-
-    Row(
-        modifier =
-            modifier
-                .butcherGlass(shape = shape, hazeState = hazeState)
-                .clip(shape)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = Lucide.Check,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(14.dp),
-        )
-        Text(
-            text = "Trip",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            text = "$distanceText · $timeText · Avg $avgDisplay · Max $maxDisplay $speedUnit",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun TripStatsDialog(
-    tripStats: TripStats,
-    useMph: Boolean,
-    onResetTrip: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var nowElapsed by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            nowElapsed = SystemClock.elapsedRealtime()
-            delay(1_000L)
-        }
-    }
-    val elapsedMs = (nowElapsed - tripStats.startedAtElapsedMs).coerceAtLeast(0L)
-    val elapsedSec = elapsedMs / 1_000.0
-    val distanceText =
-        if (useMph) {
-            String.format(Locale.US, "%.1f mi", tripStats.distanceMeters / 1609.344)
-        } else {
-            String.format(Locale.US, "%.1f km", tripStats.distanceMeters / 1000.0)
-        }
-    val speedUnit = if (useMph) "mph" else "km/h"
-    val avgMps = if (elapsedSec >= 5.0) (tripStats.distanceMeters / elapsedSec).toFloat() else 0f
-    val avgDisplay = mpsToDisplaySpeed(avgMps, useMph)
-    val maxDisplay = mpsToDisplaySpeed(tripStats.maxSpeedMps, useMph)
-
-    Dialog(onDismissRequest = onDismiss) {
-        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                            shape = RoundedCornerShape(14.dp),
-                        ).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Trip Computer",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    IconButton(onClick = onDismiss) {
-                        Icon(imageVector = Lucide.X, contentDescription = "Close trip stats")
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    TripMetricTile(label = "Distance", value = distanceText, modifier = Modifier.weight(1f))
-                    TripMetricTile(
-                        label = "Duration",
-                        value = formatTripDuration(elapsedMs),
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    TripMetricTile(
-                        label = "Avg Speed",
-                        value = "$avgDisplay $speedUnit",
-                        modifier = Modifier.weight(1f),
-                    )
-                    TripMetricTile(
-                        label = "Max Speed",
-                        value = "$maxDisplay $speedUnit",
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onResetTrip,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(
-                            imageVector = Lucide.RotateCcw,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Reset Trip")
-                    }
-                    Button(
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("Done")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TripMetricTile(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier =
-            modifier
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
-}
-
-private fun formatTripDuration(elapsedMs: Long): String {
-    val totalSec = (elapsedMs / 1_000L).coerceAtLeast(0L)
-    val hours = totalSec / 3600L
-    val mins = (totalSec % 3600L) / 60L
-    val secs = totalSec % 60L
-    return if (hours > 0L) {
-        String.format(Locale.US, "%dh %02dm", hours, mins)
-    } else {
-        String.format(Locale.US, "%02d:%02d", mins, secs)
-    }
 }
 
 @Composable
@@ -1967,17 +1616,123 @@ internal fun outlineIconForShortcut(kind: DockShortcutKind): ImageVector =
         DockShortcutKind.VEHICLE -> Lucide.Car
     }
 
-internal fun weatherSymbolIcon(symbolCode: String): ImageVector {
+internal data class WeatherVisualSpec(
+    val icon: ImageVector,
+    val label: String,
+    val tint: Color,
+)
+
+private fun isLocalNightHour(epochMs: Long): Boolean =
+    try {
+        val hour = Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).hour
+        hour !in 6..18
+    } catch (_: Exception) {
+        false
+    }
+
+internal fun resolveWeatherVisual(
+    symbolCode: String,
+    isNightFallback: Boolean = false,
+): WeatherVisualSpec {
     val code = symbolCode.lowercase(Locale.US)
+    val isNight =
+        when {
+            "night" in code -> true
+            "day" in code -> false
+            else -> isNightFallback
+        }
     return when {
-        "thunder" in code -> Lucide.CloudLightning
-        "snow" in code || "sleet" in code -> Lucide.CloudSnow
-        "rain" in code -> Lucide.CloudRain
-        "drizzle" in code -> Lucide.CloudDrizzle
-        "fog" in code -> Lucide.CloudFog
-        "clearsky_night" in code || "fair_night" in code -> Lucide.Moon
-        "clearsky" in code -> Lucide.Sun
-        "partlycloudy_day" in code || "fair_day" in code -> Lucide.CloudSun
-        else -> Lucide.Cloud
+        "thunder" in code -> {
+            WeatherVisualSpec(Lucide.CloudLightning, "Storm", Color(0xFFFCD34D))
+        }
+
+        "sleet" in code -> {
+            WeatherVisualSpec(Lucide.CloudSnow, "Sleet", Color(0xFFBAE6FD))
+        }
+
+        "snow" in code -> {
+            WeatherVisualSpec(Lucide.CloudSnow, "Snowy", Color(0xFFE0F2FE))
+        }
+
+        "rainshowers" in code -> {
+            WeatherVisualSpec(
+                icon = if (isNight) Lucide.CloudMoonRain else Lucide.CloudSunRain,
+                label = "Showers",
+                tint = if (isNight) Color(0xFF93C5FD) else Color(0xFF7DD3FC),
+            )
+        }
+
+        "heavyrain" in code -> {
+            WeatherVisualSpec(Lucide.CloudRainWind, "Heavy Rain", Color(0xFF60A5FA))
+        }
+
+        "lightrain" in code -> {
+            WeatherVisualSpec(
+                icon = if (isNight) Lucide.CloudMoonRain else Lucide.CloudDrizzle,
+                label = "Light Rain",
+                tint = Color(0xFF93C5FD),
+            )
+        }
+
+        "rain" in code -> {
+            WeatherVisualSpec(
+                icon = if (isNight) Lucide.CloudMoonRain else Lucide.CloudRain,
+                label = "Rainy",
+                tint = Color(0xFF60A5FA),
+            )
+        }
+
+        "drizzle" in code -> {
+            WeatherVisualSpec(Lucide.CloudDrizzle, "Drizzle", Color(0xFF93C5FD))
+        }
+
+        "dust" in code || "sand" in code -> {
+            WeatherVisualSpec(Lucide.Wind, "Dusty", Color(0xFFE2B878))
+        }
+
+        "haze" in code -> {
+            WeatherVisualSpec(Lucide.CloudFog, "Hazy", Color(0xFFD6CBB8))
+        }
+
+        "fog" in code -> {
+            WeatherVisualSpec(Lucide.CloudFog, "Foggy", Color(0xFFCBD5E1))
+        }
+
+        "clearsky" in code -> {
+            if (isNight) {
+                WeatherVisualSpec(Lucide.Moon, "Clear", Color(0xFFCBD5E1))
+            } else {
+                WeatherVisualSpec(Lucide.Sun, "Sunny", Color(0xFFFBBF24))
+            }
+        }
+
+        "fair" in code -> {
+            if (isNight) {
+                WeatherVisualSpec(Lucide.CloudMoon, "Mostly Clear", Color(0xFFCBD5E1))
+            } else {
+                WeatherVisualSpec(Lucide.CloudSun, "Mostly Clear", Color(0xFFFDE68A))
+            }
+        }
+
+        "partlycloudy" in code -> {
+            if (isNight) {
+                WeatherVisualSpec(Lucide.CloudMoon, "Partly Cloudy", Color(0xFFB8C4D8))
+            } else {
+                WeatherVisualSpec(Lucide.CloudSun, "Partly Cloudy", Color(0xFFF3E4B8))
+            }
+        }
+
+        else -> {
+            if (isNight) {
+                WeatherVisualSpec(Lucide.CloudMoon, "Cloudy", Color(0xFFA8B3C5))
+            } else {
+                WeatherVisualSpec(Lucide.Cloud, "Cloudy", Color(0xFFD1D5DB))
+            }
+        }
     }
 }
+
+internal fun weatherSymbolIcon(
+    symbolCode: String,
+    isNightFallback: Boolean = false,
+): ImageVector = resolveWeatherVisual(symbolCode, isNightFallback).icon

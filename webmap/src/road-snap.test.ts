@@ -171,4 +171,98 @@ describe("road-snap", () => {
         expect(glitch?.lon).toBeCloseTo(50.64, 5);
         expect(glitch?.isRamp).toBe(false);
     });
+
+    it("never snaps across a median onto the opposite one-way carriageway from a far-left U-turn lane", () => {
+        const snapper = createRoadSnapper();
+        // Northbound carriageway (oneway=1, heading 0°) along lon = 50.64000
+        const northbound: RoadSegment = {
+            lat1: 26.25,
+            lon1: 50.64,
+            lat2: 26.26,
+            lon2: 50.64,
+            roadRank: 4,
+            isRamp: false,
+            oneway: 1,
+        };
+        // Opposite southbound carriageway (oneway=1, heading 180°) ~10 m to the west across the median
+        const southbound: RoadSegment = {
+            lat1: 26.26,
+            lon1: 50.6399,
+            lat2: 26.25,
+            lon2: 50.6399,
+            roadRank: 4,
+            isRamp: false,
+            oneway: 1,
+        };
+
+        // Establish lock heading north (0°)
+        const approaching = snapper.snap(26.2545, 50.64, 0, [northbound, southbound]);
+        expect(approaching?.lon).toBeCloseTo(50.64, 5);
+
+        // Pull into the far-left U-turn pocket right beside the median (~6.5 m west of northbound, ~3.5 m east of southbound!)
+        const inLeftUturLane = snapper.snap(26.255, 50.639935, 355, [northbound, southbound]);
+        expect(inLeftUturLane?.lon).toBeCloseTo(50.64, 5);
+
+        // Stopped at the red light (heading unknown / null): must STILL stay on northbound, never flip 180°
+        const stoppedAtLight = snapper.snap(26.255, 50.639935, null, [northbound, southbound]);
+        expect(stoppedAtLight?.lon).toBeCloseTo(50.64, 5);
+
+        // After actually completing the U-turn and facing south (176°): snaps cleanly onto southbound
+        const afterUturn = snapper.snap(26.2549, 50.63991, 176, [northbound, southbound]);
+        expect(afterUturn?.lon).toBeCloseTo(50.6399, 5);
+    });
+
+    it("holds the current carriageway against a lateral jump onto an untagged parallel road", () => {
+        const snapper = createRoadSnapper();
+        const myLane: RoadSegment = {
+            lat1: 26.25,
+            lon1: 50.64,
+            lat2: 26.26,
+            lon2: 50.64,
+            roadRank: 4,
+            oneway: 0,
+        };
+        const parallelLeft: RoadSegment = {
+            lat1: 26.25,
+            lon1: 50.6399,
+            lat2: 26.26,
+            lon2: 50.6399,
+            roadRank: 4,
+            oneway: 0,
+        };
+        const locked = snapper.snap(26.2545, 50.64, 0, [myLane, parallelLeft]);
+        expect(locked?.lon).toBeCloseTo(50.64, 5);
+
+        // Far-left lane position (~6 m west of myLane, ~4 m east of parallelLeft)
+        const huggingLeft = snapper.snap(26.255, 50.63994, 0, [myLane, parallelLeft]);
+        expect(huggingLeft?.lon).toBeCloseTo(50.64, 5);
+    });
+
+    it("extracts oneway metadata from vector tile properties", () => {
+        const segs = extractRoadSegments([
+            {
+                geometry: {
+                    type: "LineString",
+                    coordinates: [
+                        [50.64, 26.25],
+                        [50.64, 26.26],
+                    ],
+                },
+                properties: { class: "primary", oneway: 1 },
+            },
+            {
+                geometry: {
+                    type: "LineString",
+                    coordinates: [
+                        [50.6399, 26.25],
+                        [50.6399, 26.26],
+                    ],
+                },
+                properties: { class: "primary", oneway: -1 },
+            },
+        ]);
+        expect(segs).toHaveLength(2);
+        expect(segs[0]?.oneway).toBe(1);
+        expect(segs[1]?.oneway).toBe(-1);
+    });
 });

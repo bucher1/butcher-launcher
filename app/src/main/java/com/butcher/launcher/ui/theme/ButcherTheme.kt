@@ -39,11 +39,9 @@ internal data class ButcherThemeSpec(
 )
 
 internal data class ButcherGlassConfig(
-    val style: GlassStylePreset = GlassStylePreset.BUTCHER_SMOKED,
-    val customColorArgb: Int = 0xFF181A1E.toInt(),
+    val style: GlassStylePreset = GlassStylePreset.OBSIDIAN_DARK,
     val opacity: Float = 0.74f,
     val blurDp: Float = 18f,
-    val borderAlpha: Float = 0.0f,
     val cornerRadiusDp: Float = 12f,
 )
 

@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 
 private const val TAG = "LocationRepository"
@@ -48,7 +49,7 @@ private const val GPS_PREFERENCE_WINDOW_NANOS = 12_000_000_000L
 private const val FUSED_FALLBACK_WINDOW_NANOS = 3_000_000_000L
 private const val PASSIVE_FALLBACK_WINDOW_NANOS = 3_000_000_000L
 private const val FRESH_SEED_MAX_AGE_NANOS = 8_000_000_000L
-private const val FRESH_SEED_SPEED_MAX_AGE_NANOS = 3_000_000_000L
+private const val FRESH_SEED_SPEED_MAX_AGE_NANOS = 4_000_000_000L
 private const val MAX_NETWORK_ACCURACY_METERS = 120f
 private const val MAX_GPS_ACCURACY_METERS = 85f
 private const val MAX_LIVE_FUSED_ACCURACY_METERS = 30f
@@ -184,6 +185,7 @@ internal class LocationRepository private constructor(
         context.applicationContext.getSharedPreferences(LAST_FIX_PREFS, Context.MODE_PRIVATE)
     }
     private val permissionRefreshes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val immediateFixRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     @Volatile
     private var lastPersistedElapsedNanos: Long = Long.MIN_VALUE
@@ -209,6 +211,10 @@ internal class LocationRepository private constructor(
 
     fun notifyPermissionChanged() {
         permissionRefreshes.tryEmit(Unit)
+    }
+
+    fun requestImmediateFix() {
+        immediateFixRequests.tryEmit(Unit)
     }
 
     fun hasLocationPermission(): Boolean =
@@ -384,8 +390,7 @@ internal class LocationRepository private constructor(
                     lastValidBearingDeg = fix.bearing
                 }
                 val needsStripSpeed = fix.provider == LocationManager.NETWORK_PROVIDER && fix.hasSpeed()
-                val carriedBearing =
-                    if (!fix.hasBearing() || !movingFastEnough) stableBearing else null
+                val carriedBearing = stableBearing?.takeIf { !fix.hasBearing() || !movingFastEnough }
                 if (needsStripSpeed || carriedBearing != null) {
                     Location(fix).apply {
                         if (needsStripSpeed) removeSpeed()
@@ -440,7 +445,7 @@ internal class LocationRepository private constructor(
 
             val availableProviders = runCatching { manager.allProviders.toSet() }.getOrDefault(emptySet())
             val activeProviders = PROVIDERS.filter { it in availableProviders }
-            val currentFixSignals = mutableListOf<CancellationSignal>()
+            val currentFixSignals = CopyOnWriteArrayList<CancellationSignal>()
             val mainExecutor = ContextCompat.getMainExecutor(context)
             val nmeaListener =
                 OnNmeaMessageListener { message, _ ->
@@ -499,28 +504,63 @@ internal class LocationRepository private constructor(
                 }
             }
 
-            // Immediately request a fresh one-shot fix from GNSS/Fused so Carlinkit's active GPS hooks in ms.
-            for (provider in IMMEDIATE_FIX_PROVIDERS) {
-                if (provider !in availableProviders) continue
-                try {
-                    val signal = CancellationSignal()
-                    currentFixSignals += signal
-                    manager.getCurrentLocation(provider, signal, mainExecutor) { location ->
-                        if (location != null && isRealCoordinate(location.latitude, location.longitude)) {
-                            if (location.provider == LocationManager.GPS_PROVIDER) {
-                                val now = SystemClock.elapsedRealtimeNanos()
-                                val isFresh =
-                                    location.elapsedRealtimeNanos == 0L ||
-                                        now - location.elapsedRealtimeNanos in 0L..MAX_LIVE_FIX_AGE_NANOS
-                                if (isFresh) lastRawGpsNanos.set(now)
-                            }
-                            trySend(location)
-                        }
+            fun requestOneShotFixes() {
+                currentFixSignals.forEach { previous ->
+                    try {
+                        previous.cancel()
+                    } catch (_: Exception) {
+                        // Already cancelled.
                     }
-                } catch (err: Exception) {
-                    Log.w(TAG, "getCurrentLocation($provider) failed: ${err.message}")
+                }
+                currentFixSignals.clear()
+                for (provider in IMMEDIATE_FIX_PROVIDERS) {
+                    if (provider !in availableProviders) continue
+                    try {
+                        val signal = CancellationSignal()
+                        currentFixSignals += signal
+                        manager.getCurrentLocation(provider, signal, mainExecutor) { location ->
+                            if (location != null && isRealCoordinate(location.latitude, location.longitude)) {
+                                if (location.provider == LocationManager.GPS_PROVIDER) {
+                                    val now = SystemClock.elapsedRealtimeNanos()
+                                    val isFresh =
+                                        location.elapsedRealtimeNanos == 0L ||
+                                            now - location.elapsedRealtimeNanos in 0L..MAX_LIVE_FIX_AGE_NANOS
+                                    if (isFresh) lastRawGpsNanos.set(now)
+                                }
+                                trySend(location)
+                            }
+                        }
+                    } catch (err: Exception) {
+                        Log.w(TAG, "getCurrentLocation($provider) failed: ${err.message}")
+                    }
                 }
             }
+
+            // Immediately request a fresh one-shot fix from GNSS/Fused so Carlinkit's active GPS hooks in ms.
+            requestOneShotFixes()
+
+            val resumeKickJob =
+                launch(Dispatchers.Main.immediate) {
+                    immediateFixRequests.collect {
+                        val nowNanos = SystemClock.elapsedRealtimeNanos()
+                        for (provider in IMMEDIATE_FIX_PROVIDERS) {
+                            if (provider !in availableProviders) continue
+                            try {
+                                val cached = manager.getLastKnownLocation(provider)
+                                if (cached != null &&
+                                    isRealCoordinate(cached.latitude, cached.longitude) &&
+                                    cached.elapsedRealtimeNanos > 0L &&
+                                    nowNanos - cached.elapsedRealtimeNanos in 0L..FRESH_SEED_SPEED_MAX_AGE_NANOS
+                                ) {
+                                    trySend(cached)
+                                }
+                            } catch (err: Exception) {
+                                Log.w(TAG, "resume getLastKnownLocation($provider) failed: ${err.message}")
+                            }
+                        }
+                        requestOneShotFixes()
+                    }
+                }
 
             // Re-nudge Carlinkit's GNSS bridge every 15s while waiting for a real GPS_PROVIDER lock.
             var rekickSignal: CancellationSignal? = null
@@ -599,6 +639,7 @@ internal class LocationRepository private constructor(
             }
 
             awaitClose {
+                resumeKickJob.cancel()
                 rekickJob?.cancel()
                 try {
                     rekickSignal?.cancel()

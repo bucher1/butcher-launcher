@@ -1,5 +1,6 @@
 package com.butcher.launcher.core.apps
 
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -46,6 +47,7 @@ internal class AppsRepository private constructor(
     private val context: Context,
 ) {
     private val launcherApps: LauncherApps? = context.applicationContext.getSystemService()
+    private val roleManager: RoleManager? = context.applicationContext.getSystemService()
 
     @Volatile
     private var cachedApps: List<AppEntry> = emptyList()
@@ -157,19 +159,33 @@ internal class AppsRepository private constructor(
 
     fun isDefaultHomeLauncher(): Boolean =
         try {
+            val roleAvailable = roleManager?.isRoleAvailable(RoleManager.ROLE_HOME) == true
+            val roleHeld = roleAvailable && roleManager.isRoleHeld(RoleManager.ROLE_HOME)
             val intent =
                 Intent(Intent.ACTION_MAIN).apply {
                     addCategory(Intent.CATEGORY_HOME)
                 }
             val resolved =
-                context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            resolved?.activityInfo?.packageName == context.packageName
+                context.packageManager.resolveActivity(
+                    intent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+                )
+            resolveIsDefaultHomeLauncher(
+                selfPackageName = context.packageName,
+                roleAvailable = roleAvailable,
+                roleHeld = roleHeld,
+                resolvedHomePackage = resolved?.activityInfo?.packageName,
+            )
         } catch (_: Exception) {
             false
         }
 
     fun openHomeLauncherSettings(): Boolean =
-        tryStartActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        tryStartActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) ||
+            tryStartActivity(
+                Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            ) ||
+            tryStartActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     fun launchPackage(packageName: String): Boolean {
         val pkg = packageName.trim()
@@ -269,4 +285,16 @@ internal class AppsRepository private constructor(
 
         fun get(context: Context): AppsRepository = holder.get(context)
     }
+}
+
+internal fun resolveIsDefaultHomeLauncher(
+    selfPackageName: String,
+    roleAvailable: Boolean,
+    roleHeld: Boolean,
+    resolvedHomePackage: String?,
+): Boolean {
+    if (roleAvailable) {
+        return roleHeld && (resolvedHomePackage == null || resolvedHomePackage == selfPackageName)
+    }
+    return resolvedHomePackage == selfPackageName
 }

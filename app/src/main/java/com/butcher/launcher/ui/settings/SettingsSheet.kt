@@ -8,7 +8,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,10 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -86,19 +82,13 @@ import com.butcher.launcher.core.apps.DockItem
 import com.butcher.launcher.core.map.GccRegion
 import com.butcher.launcher.core.settings.ButcherSettings
 import com.butcher.launcher.core.settings.ClockFormatPreference
-import com.butcher.launcher.core.settings.GlassStylePreset
 import com.butcher.launcher.core.settings.MAX_MUSIC_AUTO_HIDE_SECONDS
 import com.butcher.launcher.core.settings.MAX_OVERSPEED_BUFFER_UNITS
 import com.butcher.launcher.core.settings.MAX_WIDGET_SCALE
 import com.butcher.launcher.core.settings.MIN_WIDGET_SCALE
-import com.butcher.launcher.core.settings.MapStylePreset
 import com.butcher.launcher.core.settings.SpeedUnitPreference
-import com.butcher.launcher.core.settings.StatusBarStyle
-import com.butcher.launcher.core.settings.StatusFontStyle
 import com.butcher.launcher.core.settings.TempUnitPreference
-import com.butcher.launcher.core.settings.WeatherProvider
 import com.butcher.launcher.ui.dashboard.DashboardUiState
-import com.butcher.launcher.ui.theme.LocalButcherGlassConfig
 import com.composables.icons.lucide.Bell
 import com.composables.icons.lucide.Car
 import com.composables.icons.lucide.Check
@@ -279,31 +269,7 @@ internal fun SettingsSheet(
             }
 
             if (modalVisible) {
-                val glass = LocalButcherGlassConfig.current
-                val modalFillColor =
-                    when (glass.style) {
-                        GlassStylePreset.BUTCHER_SMOKED -> {
-                            Color(0xEB15171B)
-                        }
-
-                        GlassStylePreset.FEMTO_FROSTED -> {
-                            Color(0xE8212429)
-                        }
-
-                        GlassStylePreset.OBSIDIAN_DARK -> {
-                            OemModalFill
-                        }
-
-                        GlassStylePreset.CUSTOM -> {
-                            val custom = Color(glass.customColorArgb)
-                            Color(
-                                red = (custom.red * 0.42f + 0.05f).coerceIn(0.05f, 0.24f),
-                                green = (custom.green * 0.42f + 0.05f).coerceIn(0.05f, 0.24f),
-                                blue = (custom.blue * 0.42f + 0.05f).coerceIn(0.05f, 0.26f),
-                                alpha = 0.92f,
-                            )
-                        }
-                    }
+                val modalFillColor = OemModalFill
                 val modalShape = RoundedCornerShape(20.dp)
                 Column(
                     modifier =
@@ -814,27 +780,6 @@ private fun ColumnScope.AppearanceTab(
 ) {
     GlassCustomizerSection(settings = settings, onUpdateSettings = onUpdateSettings)
 
-    OemSectionHeader(title = "STATUS BAR & TYPOGRAPHY")
-    OemGroupedCard {
-        OemSegmentedRow(
-            title = "Top-Left Status Layout",
-            subtitle = settings.statusBarStyle.subtitle,
-            options = StatusBarStyle.entries,
-            selected = settings.statusBarStyle,
-            labelOf = { it.displayName },
-            onSelect = { style -> onUpdateSettings { it.copy(statusBarStyle = style) } },
-        )
-        OemHairlineDivider()
-        OemSegmentedRow(
-            title = "Status Bar Font",
-            subtitle = settings.statusFontStyle.subtitle,
-            options = StatusFontStyle.entries,
-            selected = settings.statusFontStyle,
-            labelOf = { it.displayName },
-            onSelect = { font -> onUpdateSettings { it.copy(statusFontStyle = font) } },
-        )
-    }
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -898,99 +843,11 @@ private fun ColumnScope.AppearanceTab(
     }
 }
 
-private data class MapSwatch(
-    val label: String,
-    val hex: String,
-    val color: Color,
-)
-
-private val VEHICLE_SWATCHES =
-    listOf(
-        MapSwatch("White", "#F8FAFC", Color(0xFFF8FAFC)),
-        MapSwatch("Cyan", "#22D3EE", Color(0xFF22D3EE)),
-        MapSwatch("Blue", "#3B82F6", Color(0xFF3B82F6)),
-        MapSwatch("Red", "#EF4444", Color(0xFFEF4444)),
-        MapSwatch("Amber", "#F59E0B", Color(0xFFF59E0B)),
-        MapSwatch("Green", "#22C55E", Color(0xFF22C55E)),
-    )
-
-private val ROAD_MAJOR_SWATCHES =
-    listOf(
-        MapSwatch("Silver", "#B8C2D1", Color(0xFFB8C2D1)),
-        MapSwatch("Cyan", "#22D3EE", Color(0xFF22D3EE)),
-        MapSwatch("Blue", "#3B82F6", Color(0xFF3B82F6)),
-        MapSwatch("Amber", "#F59E0B", Color(0xFFF59E0B)),
-        MapSwatch("Red", "#EF4444", Color(0xFFEF4444)),
-        MapSwatch("Emerald", "#10B981", Color(0xFF10B981)),
-    )
-
-private val ROAD_MINOR_SWATCHES =
-    listOf(
-        MapSwatch("Slate", "#334155", Color(0xFF334155)),
-        MapSwatch("Dim Blue", "#1E3A5F", Color(0xFF1E3A5F)),
-        MapSwatch("Gray", "#4B5563", Color(0xFF4B5563)),
-        MapSwatch("Steel", "#475569", Color(0xFF475569)),
-        MapSwatch("Teal", "#164E63", Color(0xFF164E63)),
-    )
-
-private val MAP_BG_SWATCHES =
-    listOf(
-        MapSwatch("Obsidian", "#0B0D10", Color(0xFF0B0D10)),
-        MapSwatch("Charcoal", "#12151A", Color(0xFF12151A)),
-        MapSwatch("Navy", "#0C1320", Color(0xFF0C1320)),
-        MapSwatch("Graphite", "#181A1E", Color(0xFF181A1E)),
-        MapSwatch("Midnight", "#05070A", Color(0xFF05070A)),
-    )
-
-private val WATER_SWATCHES =
-    listOf(
-        MapSwatch("Navy", "#112840", Color(0xFF112840)),
-        MapSwatch("Deep Sea", "#0B1A2B", Color(0xFF0B1A2B)),
-        MapSwatch("Teal", "#0E3B43", Color(0xFF0E3B43)),
-        MapSwatch("Slate", "#1B365D", Color(0xFF1B365D)),
-        MapSwatch("Black", "#090B0E", Color(0xFF090B0E)),
-    )
-
-private val BUILDING_SWATCHES =
-    listOf(
-        MapSwatch("Steel", "#2E3238", Color(0xFF2E3238)),
-        MapSwatch("Charcoal", "#1E2228", Color(0xFF1E2228)),
-        MapSwatch("Blue", "#253042", Color(0xFF253042)),
-        MapSwatch("Slate", "#3B4252", Color(0xFF3B4252)),
-        MapSwatch("Stone", "#3A3532", Color(0xFF3A3532)),
-    )
-
 @Composable
 private fun ColumnScope.MapNavigationTab(
     settings: ButcherSettings,
     onUpdateSettings: ((ButcherSettings) -> ButcherSettings) -> Unit,
 ) {
-    OemSectionHeader(title = "MAP STYLE PRESET")
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        MapStylePreset.entries.forEach { preset ->
-            MapStylePresetCard(
-                preset = preset,
-                selected = settings.mapStylePreset == preset,
-                onClick = {
-                    onUpdateSettings {
-                        it.copy(
-                            mapStylePreset = preset,
-                            mapRoadMajorColorHex = "",
-                            mapRoadMinorColorHex = "",
-                            mapBackgroundColorHex = "",
-                            mapWaterColorHex = "",
-                            mapBuildingColorHex = "",
-                        )
-                    }
-                },
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-
     OemSectionHeader(title = "CAMERA & VIEW")
     OemGroupedCard {
         OemSwitchRow(
@@ -1036,278 +893,6 @@ private fun ColumnScope.MapNavigationTab(
             onValueCommit = { deg -> onUpdateSettings { it.copy(mapTiltDeg = deg) } },
         )
     }
-
-    val hasCustom =
-        settings.mapVehicleColorHex.isNotBlank() ||
-            settings.mapRoadMajorColorHex.isNotBlank() ||
-            settings.mapRoadMinorColorHex.isNotBlank() ||
-            settings.mapBackgroundColorHex.isNotBlank() ||
-            settings.mapWaterColorHex.isNotBlank() ||
-            settings.mapBuildingColorHex.isNotBlank()
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        OemSectionHeader(title = "MAP LAYER COLORS")
-        if (hasCustom) {
-            OemPillActionButton(
-                label = "Reset Colors",
-                icon = Lucide.RotateCcw,
-                onClick = {
-                    onUpdateSettings {
-                        it.copy(
-                            mapVehicleColorHex = "",
-                            mapRoadMajorColorHex = "",
-                            mapRoadMinorColorHex = "",
-                            mapBackgroundColorHex = "",
-                            mapWaterColorHex = "",
-                            mapBuildingColorHex = "",
-                        )
-                    }
-                },
-            )
-        }
-    }
-    OemGroupedCard {
-        MapSwatchRow(
-            title = "Vehicle Cursor",
-            selectedHex = settings.mapVehicleColorHex,
-            swatches = VEHICLE_SWATCHES,
-            onSelect = { hex -> onUpdateSettings { it.copy(mapVehicleColorHex = hex) } },
-        )
-        OemHairlineDivider()
-        MapSwatchRow(
-            title = "Main Roads / Highways",
-            selectedHex = settings.mapRoadMajorColorHex,
-            swatches = ROAD_MAJOR_SWATCHES,
-            onSelect = { hex -> onUpdateSettings { it.copy(mapRoadMajorColorHex = hex) } },
-        )
-        OemHairlineDivider()
-        MapSwatchRow(
-            title = "Local Streets",
-            selectedHex = settings.mapRoadMinorColorHex,
-            swatches = ROAD_MINOR_SWATCHES,
-            onSelect = { hex -> onUpdateSettings { it.copy(mapRoadMinorColorHex = hex) } },
-        )
-        OemHairlineDivider()
-        MapSwatchRow(
-            title = "Map Base (Land)",
-            selectedHex = settings.mapBackgroundColorHex,
-            swatches = MAP_BG_SWATCHES,
-            onSelect = { hex -> onUpdateSettings { it.copy(mapBackgroundColorHex = hex) } },
-        )
-        OemHairlineDivider()
-        MapSwatchRow(
-            title = "Water",
-            selectedHex = settings.mapWaterColorHex,
-            swatches = WATER_SWATCHES,
-            onSelect = { hex -> onUpdateSettings { it.copy(mapWaterColorHex = hex) } },
-        )
-        OemHairlineDivider()
-        MapSwatchRow(
-            title = "3D Buildings",
-            selectedHex = settings.mapBuildingColorHex,
-            swatches = BUILDING_SWATCHES,
-            onSelect = { hex -> onUpdateSettings { it.copy(mapBuildingColorHex = hex) } },
-        )
-    }
-}
-
-@Composable
-private fun MapStylePresetCard(
-    preset: MapStylePreset,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val (bgColor, waterColor, roadMajor, roadMinor) =
-        when (preset) {
-            MapStylePreset.FEMTO_OPENMAP -> {
-                MapPreviewColors(
-                    bg = Color(0xFF121318),
-                    water = Color(0xFF162A47),
-                    major = Color(0xFFC5C6D0),
-                    minor = Color(0xFF535866),
-                )
-            }
-
-            MapStylePreset.BUTCHER_DEFAULT -> {
-                MapPreviewColors(
-                    bg = Color(0xFF111214),
-                    water = Color(0xFF112840),
-                    major = Color(0xFF7B8391),
-                    minor = Color(0xFF2B2E34),
-                )
-            }
-
-            MapStylePreset.OLED_STEALTH -> {
-                MapPreviewColors(
-                    bg = Color(0xFF040405),
-                    water = Color(0xFF0C0D0F),
-                    major = Color(0xFFC4C8D0),
-                    minor = Color(0xFF333740),
-                )
-            }
-        }
-    val shape = RoundedCornerShape(14.dp)
-
-    Box(
-        modifier =
-            modifier
-                .height(92.dp)
-                .clip(shape)
-                .background(bgColor)
-                .border(
-                    width = if (selected) 2.dp else 1.dp,
-                    color = if (selected) OemAccentPrimary else OemCardBorder,
-                    shape = shape,
-                ).clickable(onClick = onClick),
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val waterPath =
-                Path().apply {
-                    moveTo(size.width * 0.62f, 0f)
-                    lineTo(size.width, 0f)
-                    lineTo(size.width, size.height * 0.62f)
-                    lineTo(size.width * 0.76f, size.height * 0.56f)
-                    close()
-                }
-            drawPath(path = waterPath, color = waterColor)
-            // Minor street grid
-            drawLine(
-                color = roadMinor,
-                start = Offset(0f, size.height * 0.44f),
-                end = Offset(size.width, size.height * 0.30f),
-                strokeWidth = 2.dp.toPx(),
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = roadMinor,
-                start = Offset(size.width * 0.18f, 0f),
-                end = Offset(size.width * 0.34f, size.height),
-                strokeWidth = 2.dp.toPx(),
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = roadMinor,
-                start = Offset(size.width * 0.74f, size.height * 0.20f),
-                end = Offset(size.width * 0.90f, size.height),
-                strokeWidth = 1.8.dp.toPx(),
-                cap = StrokeCap.Round,
-            )
-            // Major arterial highway
-            drawLine(
-                color = roadMajor,
-                start = Offset(size.width * 0.56f, 0f),
-                end = Offset(size.width * 0.42f, size.height),
-                strokeWidth = 3.5.dp.toPx(),
-                cap = StrokeCap.Round,
-            )
-        }
-
-        // Top palette swatch dots + selection badge
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(waterColor, roadMajor, roadMinor).forEach { dot ->
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(dot)
-                                .border(0.6.dp, Color.White.copy(alpha = 0.25f), CircleShape),
-                    )
-                }
-            }
-            if (selected) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(OemAccentPrimary),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Lucide.Check,
-                        contentDescription = "Selected",
-                        tint = OemOnAccent,
-                        modifier = Modifier.size(11.dp),
-                    )
-                }
-            }
-        }
-
-        // Bottom label scrim
-        Box(
-            modifier =
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.56f))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-        ) {
-            Text(
-                text = preset.displayName,
-                fontSize = 12.5.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-private data class MapPreviewColors(
-    val bg: Color,
-    val water: Color,
-    val major: Color,
-    val minor: Color,
-)
-
-@Composable
-private fun MapSwatchRow(
-    title: String,
-    selectedHex: String,
-    swatches: List<MapSwatch>,
-    onSelect: (String) -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OemSelectablePill(
-                label = "Default",
-                selected = selectedHex.isBlank(),
-                onClick = { onSelect("") },
-            )
-            swatches.forEach { swatch ->
-                val isSelected = selectedHex.equals(swatch.hex, ignoreCase = true)
-                OemSelectablePill(
-                    label = swatch.label,
-                    selected = isSelected,
-                    leadingColor = swatch.color,
-                    onClick = { onSelect(swatch.hex) },
-                )
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1320,7 +905,7 @@ private fun ColumnScope.CockpitUnitsTab(
     OemGroupedCard {
         OemSegmentedRow(
             title = "Speed Unit",
-            subtitle = "Speedometer, speed limits, and trip distance",
+            subtitle = "Speedometer and speed limits",
             options = SpeedUnitPreference.entries,
             selected = settings.speedUnit,
             labelOf = {
@@ -1372,46 +957,10 @@ private fun ColumnScope.CockpitUnitsTab(
     OemGroupedCard {
         OemSwitchRow(
             title = "Show Weather",
-            subtitle = "Tap the weather readout on the home screen to open the forecast",
+            subtitle = "Tap the weather readout to open the forecast (auto-calibrated per region)",
             checked = settings.showWeather,
             onCheckedChange = { enabled -> onUpdateSettings { it.copy(showWeather = enabled) } },
         )
-        if (settings.showWeather) {
-            OemHairlineDivider()
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Primary Weather Source",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    WeatherProvider.entries.forEach { provider ->
-                        val label =
-                            when (provider) {
-                                WeatherProvider.LIVE_METAR_OPEN_METEO -> "Live Airport + Auto"
-                                WeatherProvider.OPEN_METEO_ECMWF -> "Open-Meteo (ECMWF)"
-                                WeatherProvider.MET_NORWAY -> "MET Norway"
-                            }
-                        OemSelectablePill(
-                            label = label,
-                            selected = settings.weatherProvider == provider,
-                            onClick = { onUpdateSettings { it.copy(weatherProvider = provider) } },
-                        )
-                    }
-                }
-                Text(
-                    text = "Live Airport uses official NOAA METAR readings with 7-day offline cache & fallback.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
     }
 
     OemSectionHeader(title = "SPEED LIMIT & OVERSPEED")
@@ -2500,7 +2049,6 @@ private fun OemSelectablePill(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    leadingColor: Color? = null,
 ) {
     val shape = RoundedCornerShape(9.dp)
     Row(
@@ -2517,16 +2065,6 @@ private fun OemSelectablePill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (leadingColor != null) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(11.dp)
-                        .clip(CircleShape)
-                        .background(leadingColor)
-                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
-            )
-        }
         Text(
             text = label,
             fontSize = 12.5.sp,

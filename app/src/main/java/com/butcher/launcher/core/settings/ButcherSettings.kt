@@ -12,19 +12,14 @@ internal enum class GlassStylePreset(
     val displayName: String,
     val subtitle: String,
 ) {
-    BUTCHER_SMOKED("Butcher Smoked", "Clean matte smoked glass"),
-    FEMTO_FROSTED("Frosted Slate", "Greyish translucent smoked glass"),
     OBSIDIAN_DARK("Obsidian", "Deep smoked dark glass"),
-    CUSTOM("Custom", "Color wheel & tuning"),
 }
 
 internal enum class MapStylePreset(
     val displayName: String,
     val subtitle: String,
 ) {
-    FEMTO_OPENMAP("Butcher Default", "Dark slate map with cobalt water & crisp silver roads"),
-    BUTCHER_DEFAULT("Charcoal Matte", "Deep matte charcoal map with muted roads"),
-    OLED_STEALTH("OLED Stealth", "Pure pitch-black & razor-silver monochrome with zero color"),
+    FEMTO_OPENMAP("Butcher Default", "Dark slate map with midnight-marine water & crisp silver roads"),
 }
 
 internal enum class HudBarStyle(
@@ -53,7 +48,6 @@ internal enum class StatusBarStyle(
     val displayName: String,
     val subtitle: String,
 ) {
-    FLOATING_STACK("Floating Stack", "Borderless stacked time, date & weather"),
     COMPACT_PILL("Compact Pill", "Single-row smoked glass time, date & weather pill"),
 }
 
@@ -62,7 +56,6 @@ internal enum class StatusFontStyle(
     val subtitle: String,
 ) {
     BUTCHER_DEFAULT("Bold", "Bold high-contrast Butcher typography"),
-    FEMTO_CLEAN("Clean", "Light, airy modern cockpit typography"),
 }
 
 internal enum class ThemePreset(
@@ -95,12 +88,6 @@ internal enum class ClockFormatPreference {
     H24,
 }
 
-internal enum class WeatherProvider {
-    LIVE_METAR_OPEN_METEO,
-    OPEN_METEO_ECMWF,
-    MET_NORWAY,
-}
-
 internal data class SavedLocation(
     val latitude: Double,
     val longitude: Double,
@@ -119,7 +106,6 @@ internal data class ButcherSettings(
     val speedUnit: SpeedUnitPreference = SpeedUnitPreference.KMH,
     val tempUnit: TempUnitPreference = TempUnitPreference.CELSIUS,
     val clockFormat: ClockFormatPreference = ClockFormatPreference.H12,
-    val weatherProvider: WeatherProvider = WeatherProvider.LIVE_METAR_OPEN_METEO,
     val showDateWithClock: Boolean = true,
     val showWeather: Boolean = true,
     val showSpeedLimit: Boolean = true,
@@ -155,25 +141,16 @@ internal data class ButcherSettings(
     val dockScale: Float = 1.0f,
     val musicScale: Float = 1.0f,
     val mapControlsScale: Float = 1.0f,
-    val glassStyle: GlassStylePreset = GlassStylePreset.BUTCHER_SMOKED,
-    val customGlassColorArgb: Int = 0xFF181A1E.toInt(),
+    val glassStyle: GlassStylePreset = GlassStylePreset.OBSIDIAN_DARK,
     val glassOpacity: Float = 0.74f,
     val glassBlurDp: Float = 18f,
-    val glassBorderAlpha: Float = 0.0f,
     val cardCornerRadiusDp: Float = 12f,
     val mapStylePreset: MapStylePreset = MapStylePreset.FEMTO_OPENMAP,
     val hudBarStyle: HudBarStyle = HudBarStyle.UNIFIED_BAR,
     val speedometerStyle: SpeedometerStyle = SpeedometerStyle.CLASSIC_STACKED,
     val vehicleIconStyle: VehicleIconStyle = VehicleIconStyle.SLENDER_CHEVRON,
-    val statusBarStyle: StatusBarStyle = StatusBarStyle.FLOATING_STACK,
+    val statusBarStyle: StatusBarStyle = StatusBarStyle.COMPACT_PILL,
     val statusFontStyle: StatusFontStyle = StatusFontStyle.BUTCHER_DEFAULT,
-    /** Optional #RRGGBB hex overrides for live map customization (empty string = theme preset default). */
-    val mapVehicleColorHex: String = "",
-    val mapRoadMajorColorHex: String = "",
-    val mapRoadMinorColorHex: String = "",
-    val mapBackgroundColorHex: String = "",
-    val mapWaterColorHex: String = "",
-    val mapBuildingColorHex: String = "",
 ) {
     fun effectiveScale(elementScale: Float): Float = (overallUiScale * elementScale).coerceIn(0.65f, 1.85f)
 

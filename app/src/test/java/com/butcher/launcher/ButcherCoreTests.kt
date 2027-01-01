@@ -3,6 +3,7 @@ package com.butcher.launcher
 import com.butcher.launcher.core.apps.AppEntry
 import com.butcher.launcher.core.apps.DockAppSlot
 import com.butcher.launcher.core.apps.resolveFixedSlotApps
+import com.butcher.launcher.core.apps.resolveIsDefaultHomeLauncher
 import com.butcher.launcher.core.common.celsiusToDisplayTemp
 import com.butcher.launcher.core.common.kmhToDisplayLimit
 import com.butcher.launcher.core.common.mpsToDisplaySpeed
@@ -25,24 +26,44 @@ import com.butcher.launcher.core.map.parseOverpassSegments
 import com.butcher.launcher.core.map.tilesInBounds
 import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ButcherSettings
+import com.butcher.launcher.core.settings.GlassStylePreset
 import com.butcher.launcher.core.settings.HudLayoutStyle
+import com.butcher.launcher.core.settings.MapStylePreset
 import com.butcher.launcher.core.settings.SpeedUnitPreference
 import com.butcher.launcher.core.settings.SpeedometerStyle
+import com.butcher.launcher.core.settings.StatusBarStyle
+import com.butcher.launcher.core.settings.StatusFontStyle
 import com.butcher.launcher.core.settings.TempUnitPreference
 import com.butcher.launcher.core.settings.ThemePreset
-import com.butcher.launcher.core.settings.WeatherProvider
 import com.butcher.launcher.core.weather.PersistedForecast
+import com.butcher.launcher.core.weather.RegionalWeatherSource
 import com.butcher.launcher.core.weather.WeatherForecastEntry
 import com.butcher.launcher.core.weather.applyMetarBias
 import com.butcher.launcher.core.weather.buildForecastSummary
 import com.butcher.launcher.core.weather.parseMetNorwayForecast7d
+import com.butcher.launcher.core.weather.resolveRegionalWeatherOrder
 import com.butcher.launcher.core.weather.resolveSnapshotFromForecast
+import com.butcher.launcher.core.weather.wmoToSymbolCode
 import com.butcher.launcher.ui.dashboard.SpeedAdaptiveZoomController
-import com.butcher.launcher.ui.dashboard.TripSessionTracker
-import com.butcher.launcher.ui.dashboard.TripStats
 import com.butcher.launcher.ui.dashboard.effectiveHighwayPitchDeg
 import com.butcher.launcher.ui.dashboard.effectiveSpeedAdaptiveZoom
+import com.butcher.launcher.ui.dashboard.resolveWeatherVisual
 import com.butcher.launcher.ui.dashboard.shouldShowFirstLaunchOnboarding
+import com.composables.icons.lucide.Cloud
+import com.composables.icons.lucide.CloudDrizzle
+import com.composables.icons.lucide.CloudFog
+import com.composables.icons.lucide.CloudLightning
+import com.composables.icons.lucide.CloudMoon
+import com.composables.icons.lucide.CloudMoonRain
+import com.composables.icons.lucide.CloudRain
+import com.composables.icons.lucide.CloudRainWind
+import com.composables.icons.lucide.CloudSnow
+import com.composables.icons.lucide.CloudSun
+import com.composables.icons.lucide.CloudSunRain
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Moon
+import com.composables.icons.lucide.Sun
+import com.composables.icons.lucide.Wind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -58,13 +79,23 @@ class ButcherCoreTests {
         val defaults = ButcherSettings()
         assertFalse(defaults.resolveUseMph(Locale.US))
         assertFalse(defaults.resolveUseFahrenheit(Locale.US))
-        assertEquals(WeatherProvider.LIVE_METAR_OPEN_METEO, defaults.weatherProvider)
         assertEquals(ThemePreset.OBSIDIAN_STEEL, defaults.themePreset)
         assertEquals(1, ThemePreset.entries.size)
         assertEquals(HudLayoutStyle.FLOATING_GLASS, defaults.hudLayout)
         assertEquals(1, HudLayoutStyle.entries.size)
         assertEquals(SpeedometerStyle.CLASSIC_STACKED, defaults.speedometerStyle)
         assertEquals(1, SpeedometerStyle.entries.size)
+        assertEquals(GlassStylePreset.OBSIDIAN_DARK, defaults.glassStyle)
+        assertEquals(1, GlassStylePreset.entries.size)
+        assertEquals(0.74f, defaults.glassOpacity, 0.001f)
+        assertEquals(18f, defaults.glassBlurDp, 0.001f)
+        assertEquals(12f, defaults.cardCornerRadiusDp, 0.001f)
+        assertEquals(StatusBarStyle.COMPACT_PILL, defaults.statusBarStyle)
+        assertEquals(1, StatusBarStyle.entries.size)
+        assertEquals(StatusFontStyle.BUTCHER_DEFAULT, defaults.statusFontStyle)
+        assertEquals(1, StatusFontStyle.entries.size)
+        assertEquals(MapStylePreset.FEMTO_OPENMAP, defaults.mapStylePreset)
+        assertEquals(1, MapStylePreset.entries.size)
         assertEquals(5, defaults.musicAutoHideSeconds)
         assertEquals(0, defaults.overspeedBufferUnits)
         assertFalse(defaults.allowMeteredDownloads)
@@ -450,24 +481,120 @@ class ButcherCoreTests {
     }
 
     @Test
-    fun tripSessionTrackerEmitsParkSummaryAndResetsAfterLongIdle() {
-        val tracker = TripSessionTracker()
-        val start = 10_000L
-        var stats = TripStats(startedAtElapsedMs = start)
-        // Drive for 2 minutes covering 2.4 km.
-        assertFalse(tracker.onSample(18f, start, stats).autoResetTrip)
-        stats = stats.copy(distanceMeters = 2_400.0, maxSpeedMps = 25f)
-        assertNull(tracker.onSample(18f, start + 120_000L, stats).completedSummary)
-        // Stopped for 30s — not parked long enough yet.
-        assertNull(tracker.onSample(0f, start + 150_000L, stats).completedSummary)
-        // Stopped for 45s — emits one-shot summary.
-        val parked = tracker.onSample(0f, start + 165_000L, stats)
-        val summary = requireNotNull(parked.completedSummary)
-        assertEquals(2_400.0, summary.distanceMeters, 0.1)
-        // Does not emit twice for the same stop.
-        assertNull(tracker.onSample(0f, start + 180_000L, stats).completedSummary)
-        // Resuming after 15+ minutes parked triggers auto-reset for a fresh trip.
-        assertTrue(tracker.onSample(10f, start + 120_000L + 16L * 60_000L, stats).autoResetTrip)
+    fun regionalWeatherRoutingSelectsBestModelPerRegion() {
+        assertEquals(
+            listOf(RegionalWeatherSource.OPEN_METEO_AUTO, RegionalWeatherSource.MET_NORWAY),
+            resolveRegionalWeatherOrder(lat = 26.2285, lon = 50.5860),
+        )
+        assertEquals(
+            listOf(RegionalWeatherSource.OPEN_METEO_AUTO, RegionalWeatherSource.MET_NORWAY),
+            resolveRegionalWeatherOrder(lat = 40.7128, lon = -74.0060),
+        )
+        assertEquals(
+            listOf(RegionalWeatherSource.MET_NORWAY, RegionalWeatherSource.OPEN_METEO_AUTO),
+            resolveRegionalWeatherOrder(lat = 59.9139, lon = 10.7522),
+        )
+    }
+
+    @Test
+    fun defaultHomeDetectionRejectsFalsePositivesWhenRoleNotHeld() {
+        val pkg = "com.butcher.launcher"
+        // True only when ROLE_HOME is held and resolved home does not point to another launcher.
+        assertTrue(
+            resolveIsDefaultHomeLauncher(
+                selfPackageName = pkg,
+                roleAvailable = true,
+                roleHeld = true,
+                resolvedHomePackage = pkg,
+            ),
+        )
+        // False if ROLE_HOME is not held, even if package-visibility filtering resolved self.
+        assertFalse(
+            resolveIsDefaultHomeLauncher(
+                selfPackageName = pkg,
+                roleAvailable = true,
+                roleHeld = false,
+                resolvedHomePackage = pkg,
+            ),
+        )
+        // False if resolver dialog ("android") or another launcher is active.
+        assertFalse(
+            resolveIsDefaultHomeLauncher(
+                selfPackageName = pkg,
+                roleAvailable = true,
+                roleHeld = true,
+                resolvedHomePackage = "android",
+            ),
+        )
+        assertFalse(
+            resolveIsDefaultHomeLauncher(
+                selfPackageName = pkg,
+                roleAvailable = false,
+                roleHeld = false,
+                resolvedHomePackage = "com.carlinkit.launcher",
+            ),
+        )
+        assertTrue(
+            resolveIsDefaultHomeLauncher(
+                selfPackageName = pkg,
+                roleAvailable = false,
+                roleHeld = false,
+                resolvedHomePackage = pkg,
+            ),
+        )
+    }
+
+    @Test
+    fun weatherVisualsCoverDayNightAndAllConditions() {
+        assertEquals("clearsky_day", wmoToSymbolCode(0, isDay = true))
+        assertEquals("clearsky_night", wmoToSymbolCode(0, isDay = false))
+        assertEquals("partlycloudy_night", wmoToSymbolCode(2, isDay = false))
+        assertEquals("cloudy_night", wmoToSymbolCode(3, isDay = false))
+        assertEquals("rainshowers_day", wmoToSymbolCode(80, isDay = true))
+        assertEquals("rainshowers_night", wmoToSymbolCode(80, isDay = false))
+
+        val sunnyDay = resolveWeatherVisual("clearsky_day")
+        assertEquals(Lucide.Sun, sunnyDay.icon)
+        assertEquals("Sunny", sunnyDay.label)
+
+        val clearNight = resolveWeatherVisual("clearsky_night")
+        assertEquals(Lucide.Moon, clearNight.icon)
+        assertEquals("Clear", clearNight.label)
+
+        val partlyDay = resolveWeatherVisual("partlycloudy_day")
+        assertEquals(Lucide.CloudSun, partlyDay.icon)
+        assertEquals("Partly Cloudy", partlyDay.label)
+
+        val partlyNight = resolveWeatherVisual("partlycloudy_night")
+        assertEquals(Lucide.CloudMoon, partlyNight.icon)
+        assertEquals("Partly Cloudy", partlyNight.label)
+
+        val cloudyDay = resolveWeatherVisual("cloudy_day")
+        assertEquals(Lucide.Cloud, cloudyDay.icon)
+        assertEquals("Cloudy", cloudyDay.label)
+
+        val cloudyNight = resolveWeatherVisual("cloudy", isNightFallback = true)
+        assertEquals(Lucide.CloudMoon, cloudyNight.icon)
+        assertEquals("Cloudy", cloudyNight.label)
+
+        val morningShowers = resolveWeatherVisual("rainshowers_day")
+        assertEquals(Lucide.CloudSunRain, morningShowers.icon)
+        assertEquals("Showers", morningShowers.label)
+
+        val nightShowers = resolveWeatherVisual("rainshowers_night")
+        assertEquals(Lucide.CloudMoonRain, nightShowers.icon)
+        assertEquals("Showers", nightShowers.label)
+
+        assertEquals(Lucide.CloudRain, resolveWeatherVisual("rain_day").icon)
+        assertEquals(Lucide.CloudMoonRain, resolveWeatherVisual("rain_night").icon)
+        assertEquals(Lucide.CloudRainWind, resolveWeatherVisual("heavyrain_day").icon)
+        assertEquals(Lucide.CloudDrizzle, resolveWeatherVisual("drizzle_day").icon)
+        assertEquals(Lucide.CloudLightning, resolveWeatherVisual("thunderstorm_night").icon)
+        assertEquals(Lucide.CloudFog, resolveWeatherVisual("fog_day").icon)
+        assertEquals("Hazy", resolveWeatherVisual("haze_day").label)
+        assertEquals(Lucide.Wind, resolveWeatherVisual("dust_day").icon)
+        assertEquals("Dusty", resolveWeatherVisual("dust_day").label)
+        assertEquals(Lucide.CloudSnow, resolveWeatherVisual("snow_night").icon)
     }
 
     @Test

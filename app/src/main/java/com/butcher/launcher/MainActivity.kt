@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             hideSystemBarsImmersive()
+            viewModel.notifyPermissionsResumed()
         }
     }
 
@@ -67,10 +68,8 @@ class MainActivity : ComponentActivity() {
                 glassConfig =
                     ButcherGlassConfig(
                         style = state.settings.glassStyle,
-                        customColorArgb = state.settings.customGlassColorArgb,
                         opacity = state.settings.glassOpacity,
                         blurDp = state.settings.glassBlurDp,
-                        borderAlpha = state.settings.glassBorderAlpha,
                         cornerRadiusDp = state.settings.cardCornerRadiusDp,
                     ),
             ) {
@@ -102,8 +101,6 @@ class MainActivity : ComponentActivity() {
                     onUninstallApp = viewModel::uninstallApp,
                     onOpenHomeLauncherSettings = viewModel::openHomeLauncherSettings,
                     onCompleteOnboarding = viewModel::completeOnboarding,
-                    onResetTrip = viewModel::resetTrip,
-                    onDismissParkTripSummary = viewModel::dismissParkTripSummary,
                     onLaunchApp = viewModel::launchApp,
                     onLaunchDockShortcut = viewModel::launchDockShortcut,
                     onMusicPlayPause = viewModel.musicRepo::togglePlayPause,

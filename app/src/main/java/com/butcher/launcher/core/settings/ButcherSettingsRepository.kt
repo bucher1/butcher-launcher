@@ -64,7 +64,6 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_SPEED_UNIT] = next.speedUnit.name
             prefs[KEY_TEMP_UNIT] = next.tempUnit.name
             prefs[KEY_CLOCK_FORMAT] = next.clockFormat.name
-            prefs[KEY_WEATHER_PROVIDER] = next.weatherProvider.name
             prefs[KEY_SHOW_DATE] = next.showDateWithClock
             prefs[KEY_SHOW_WEATHER] = next.showWeather
             prefs[KEY_SHOW_SPEED_LIMIT] = next.showSpeedLimit
@@ -99,10 +98,8 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_SCALE_MUSIC] = safeFloat(next.musicScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
             prefs[KEY_SCALE_CONTROLS] = safeFloat(next.mapControlsScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
             prefs[KEY_GLASS_STYLE] = next.glassStyle.name
-            prefs[KEY_GLASS_CUSTOM_COLOR] = next.customGlassColorArgb
             prefs[KEY_GLASS_OPACITY] = safeFloat(next.glassOpacity, 0.74f, 0.22f, 0.95f)
             prefs[KEY_GLASS_BLUR_DP] = safeFloat(next.glassBlurDp, 18f, 0f, 30f)
-            prefs[KEY_GLASS_BORDER_ALPHA] = safeFloat(next.glassBorderAlpha, 0.0f, 0f, 0.45f)
             prefs[KEY_CARD_CORNER_RADIUS_DP] = safeFloat(next.cardCornerRadiusDp, 12f, 8f, 26f)
             prefs[KEY_MAP_STYLE_PRESET] = next.mapStylePreset.name
             prefs[KEY_HUD_BAR_STYLE] = next.hudBarStyle.name
@@ -110,12 +107,6 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_VEHICLE_ICON_STYLE] = next.vehicleIconStyle.name
             prefs[KEY_STATUS_BAR_STYLE] = next.statusBarStyle.name
             prefs[KEY_STATUS_FONT_STYLE] = next.statusFontStyle.name
-            prefs[KEY_MAP_VEHICLE_COLOR] = next.mapVehicleColorHex.trim()
-            prefs[KEY_MAP_ROAD_MAJOR_COLOR] = next.mapRoadMajorColorHex.trim()
-            prefs[KEY_MAP_ROAD_MINOR_COLOR] = next.mapRoadMinorColorHex.trim()
-            prefs[KEY_MAP_BACKGROUND_COLOR] = next.mapBackgroundColorHex.trim()
-            prefs[KEY_MAP_WATER_COLOR] = next.mapWaterColorHex.trim()
-            prefs[KEY_MAP_BUILDING_COLOR] = next.mapBuildingColorHex.trim()
         }
         return saved
     }
@@ -163,7 +154,6 @@ internal class ButcherSettingsRepository private constructor(
             speedUnit = enumOrDefault(prefs[KEY_SPEED_UNIT], defaults.speedUnit),
             tempUnit = enumOrDefault(prefs[KEY_TEMP_UNIT], defaults.tempUnit),
             clockFormat = enumOrDefault(prefs[KEY_CLOCK_FORMAT], defaults.clockFormat),
-            weatherProvider = enumOrDefault(prefs[KEY_WEATHER_PROVIDER], defaults.weatherProvider),
             showDateWithClock = prefs[KEY_SHOW_DATE] ?: defaults.showDateWithClock,
             showWeather = prefs[KEY_SHOW_WEATHER] ?: defaults.showWeather,
             showSpeedLimit = prefs[KEY_SHOW_SPEED_LIMIT] ?: defaults.showSpeedLimit,
@@ -204,10 +194,8 @@ internal class ButcherSettingsRepository private constructor(
             mapControlsScale =
                 safeFloat(prefs[KEY_SCALE_CONTROLS], defaults.mapControlsScale, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE),
             glassStyle = enumOrDefault(prefs[KEY_GLASS_STYLE], defaults.glassStyle),
-            customGlassColorArgb = prefs[KEY_GLASS_CUSTOM_COLOR] ?: defaults.customGlassColorArgb,
             glassOpacity = safeFloat(prefs[KEY_GLASS_OPACITY], defaults.glassOpacity, 0.22f, 0.95f),
             glassBlurDp = safeFloat(prefs[KEY_GLASS_BLUR_DP], defaults.glassBlurDp, 0f, 30f),
-            glassBorderAlpha = safeFloat(prefs[KEY_GLASS_BORDER_ALPHA], defaults.glassBorderAlpha, 0f, 0.45f),
             cardCornerRadiusDp = safeFloat(prefs[KEY_CARD_CORNER_RADIUS_DP], defaults.cardCornerRadiusDp, 8f, 26f),
             mapStylePreset = enumOrDefault(prefs[KEY_MAP_STYLE_PRESET], defaults.mapStylePreset),
             hudBarStyle = enumOrDefault(prefs[KEY_HUD_BAR_STYLE], defaults.hudBarStyle),
@@ -215,12 +203,6 @@ internal class ButcherSettingsRepository private constructor(
             vehicleIconStyle = enumOrDefault(prefs[KEY_VEHICLE_ICON_STYLE], defaults.vehicleIconStyle),
             statusBarStyle = enumOrDefault(prefs[KEY_STATUS_BAR_STYLE], defaults.statusBarStyle),
             statusFontStyle = enumOrDefault(prefs[KEY_STATUS_FONT_STYLE], defaults.statusFontStyle),
-            mapVehicleColorHex = prefs[KEY_MAP_VEHICLE_COLOR].orEmpty(),
-            mapRoadMajorColorHex = prefs[KEY_MAP_ROAD_MAJOR_COLOR].orEmpty(),
-            mapRoadMinorColorHex = prefs[KEY_MAP_ROAD_MINOR_COLOR].orEmpty(),
-            mapBackgroundColorHex = prefs[KEY_MAP_BACKGROUND_COLOR].orEmpty(),
-            mapWaterColorHex = prefs[KEY_MAP_WATER_COLOR].orEmpty(),
-            mapBuildingColorHex = prefs[KEY_MAP_BUILDING_COLOR].orEmpty(),
         )
     }
 
@@ -270,7 +252,6 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_SPEED_UNIT = stringPreferencesKey("speed_unit")
         private val KEY_TEMP_UNIT = stringPreferencesKey("temp_unit")
         private val KEY_CLOCK_FORMAT = stringPreferencesKey("clock_format")
-        private val KEY_WEATHER_PROVIDER = stringPreferencesKey("weather_provider")
         private val KEY_SHOW_DATE = booleanPreferencesKey("show_date_with_clock")
         private val KEY_SHOW_WEATHER = booleanPreferencesKey("show_weather")
         private val KEY_SHOW_SPEED_LIMIT = booleanPreferencesKey("show_speed_limit")
@@ -305,10 +286,8 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_SCALE_MUSIC = floatPreferencesKey("scale_music")
         private val KEY_SCALE_CONTROLS = floatPreferencesKey("scale_map_controls")
         private val KEY_GLASS_STYLE = stringPreferencesKey("glass_style")
-        private val KEY_GLASS_CUSTOM_COLOR = intPreferencesKey("glass_custom_color")
         private val KEY_GLASS_OPACITY = floatPreferencesKey("glass_opacity")
         private val KEY_GLASS_BLUR_DP = floatPreferencesKey("glass_blur_dp")
-        private val KEY_GLASS_BORDER_ALPHA = floatPreferencesKey("glass_border_alpha")
         private val KEY_CARD_CORNER_RADIUS_DP = floatPreferencesKey("card_corner_radius_dp")
         private val KEY_MAP_STYLE_PRESET = stringPreferencesKey("map_style_preset")
         private val KEY_HUD_BAR_STYLE = stringPreferencesKey("hud_bar_style")
@@ -316,12 +295,6 @@ internal class ButcherSettingsRepository private constructor(
         private val KEY_VEHICLE_ICON_STYLE = stringPreferencesKey("vehicle_icon_style")
         private val KEY_STATUS_BAR_STYLE = stringPreferencesKey("status_bar_style")
         private val KEY_STATUS_FONT_STYLE = stringPreferencesKey("status_font_style")
-        private val KEY_MAP_VEHICLE_COLOR = stringPreferencesKey("map_vehicle_color_hex")
-        private val KEY_MAP_ROAD_MAJOR_COLOR = stringPreferencesKey("map_road_major_color_hex")
-        private val KEY_MAP_ROAD_MINOR_COLOR = stringPreferencesKey("map_road_minor_color_hex")
-        private val KEY_MAP_BACKGROUND_COLOR = stringPreferencesKey("map_background_color_hex")
-        private val KEY_MAP_WATER_COLOR = stringPreferencesKey("map_water_color_hex")
-        private val KEY_MAP_BUILDING_COLOR = stringPreferencesKey("map_building_color_hex")
         private val KEY_LAST_LAT = doublePreferencesKey("last_known_lat")
         private val KEY_LAST_LON = doublePreferencesKey("last_known_lon")
         private val KEY_LAST_BEARING = floatPreferencesKey("last_known_bearing")

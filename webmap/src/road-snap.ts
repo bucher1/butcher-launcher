@@ -4,14 +4,17 @@
 // heading, eliminating right-lane lateral offsets and consumer GNSS drift so
 // the chevron stays dead-center on the drawn road.
 //
-// Five anti-hijack protections prevent slight right turns, slip lanes, service
-// roads, and highway exits from pulling the cursor off a straight carriageway:
-//  1. Continuous bearing hysteresis (decays smoothly to 0 by 16°, no 20° cliff).
-//  2. Stronger heading-alignment penalty (0.45 m/deg).
-//  3. Road-class hierarchy & ramp awareness (from OpenMapTiles properties).
-//  4. Forward-corridor cross-track continuity from the previous snapped point.
-//  5. Two-fix branch-switch confirmation whenever a straight continuation still
-//     aligns with vehicle heading.
+// Six anti-hijack protections prevent opposite carriageways at red-light U-turn
+// pockets, slight right turns, slip lanes, and exits from pulling the cursor
+// off the active carriageway:
+//  1. One-way direction enforcement from OpenMapTiles `oneway` (1 / -1 / 0):
+//     opposite-direction one-way carriageways are strictly rejected so hugging
+//     the far-left U-turn lane never snaps across the median into oncoming traffic.
+//  2. Parallel dual-carriageway lateral-jump guard (even if `oneway` is absent).
+//  3. Continuous bearing hysteresis (decays smoothly to 0 by 16°, no 20° cliff).
+//  4. Stronger heading-alignment penalty (0.45 m/deg).
+//  5. Road-class hierarchy & ramp awareness (from OpenMapTiles properties).
+//  6. Forward-corridor cross-track continuity + two-fix branch confirmation.
 //
 // Zero let/var declarations (enforced by vite.config.ts / no-let.js).
 
@@ -24,15 +27,15 @@ const RAD_TO_DEG = 180 / Math.PI;
 // parking lots and off-road drives untouched.
 export const MAX_SNAP_DISTANCE_M = 22;
 
-// Maximum bidirectional angle difference (deg) between vehicle heading and road
-// tangent for an aligned match; prevents cross-streets at intersections from
+// Maximum angle difference (deg) between vehicle heading and road tangent for
+// an aligned match; prevents cross-streets and opposite carriageways from
 // hijacking the chevron.
 export const MAX_HEADING_DIFF_DEG = 30;
 
 // Wider mid-turn tolerance (deg) used only as a fallback when the vehicle is
 // mid-corner (e.g. 31°–52° during a 90° turn) and within TURN_FALLBACK_DISTANCE_M
 // of a road, preventing a mid-turn unsnap/resnap lateral jerk while still rejecting
-// perpendicular cross-streets (90°).
+// perpendicular cross-streets (90°) and opposite one-way carriageways (180°).
 const TURN_FALLBACK_HEADING_DIFF_DEG = 52;
 const TURN_FALLBACK_DISTANCE_M = 14;
 
@@ -57,16 +60,21 @@ const RAMP_SWITCH_PENALTY_M = 3.5;
 const DOWNGRADE_STEP_PENALTY_M = 2.0;
 const MAX_DOWNGRADE_PENALTY_M = 6.0;
 
-// Branch-switch confirmation thresholds: when a straight continuation still fits
-// the vehicle's heading, require either a clear heading turn onto the branch or
-// two consecutive fixes preferring the branch before switching.
+// Branch-switch & parallel-carriageway confirmation thresholds: when a straight
+// continuation still fits the vehicle's heading, require either a clear heading
+// turn onto the branch or two consecutive fixes confirming the switch.
 const CONTINUATION_BEARING_DEG = 12;
 const CONTINUATION_HEADING_DEG = 14;
 const CONTINUATION_MAX_DIST_M = 16;
 const BRANCH_DIVERGENCE_DEG = 10;
 const BRANCH_LATERAL_SHIFT_M = 3.5;
+const PARALLEL_JUMP_LATERAL_M = 6.5;
+const PARALLEL_JUMP_CORRIDOR_M = 4.5;
+const PARALLEL_JUMP_DIST_MARGIN_M = 4.5;
 const BRANCH_CLEAR_HEADING_ADVANTAGE_DEG = 8;
 const BRANCH_CONFIRM_FIXES = 2;
+
+export type OnewayDirection = 1 | -1 | 0;
 
 export interface RoadSegment {
     readonly lat1: number;
@@ -75,6 +83,7 @@ export interface RoadSegment {
     readonly lon2: number;
     readonly roadRank?: number;
     readonly isRamp?: boolean;
+    readonly oneway?: OnewayDirection;
 }
 
 export interface RoadSnapResult {
@@ -84,6 +93,7 @@ export interface RoadSnapResult {
     readonly distanceMeters: number;
     readonly roadRank: number;
     readonly isRamp: boolean;
+    readonly oneway: OnewayDirection;
 }
 
 export interface RoadSnapContext {
@@ -175,6 +185,15 @@ function isRampFeature(properties: Readonly<Record<string, unknown>> | null | un
     return rawRamp === 1 || rawRamp === true || rawRamp === "1" || rawRamp === "yes";
 }
 
+function parseOneway(
+    properties: Readonly<Record<string, unknown>> | null | undefined,
+): OnewayDirection {
+    const raw = properties?.oneway;
+    if (raw === 1 || raw === true || raw === "1" || raw === "yes") return 1;
+    if (raw === -1 || raw === "-1") return -1;
+    return 0;
+}
+
 function isCoordPair(value: unknown): value is readonly [number, number] {
     return (
         Array.isArray(value) &&
@@ -190,6 +209,7 @@ function pushLineCoords(
     coords: readonly unknown[],
     roadRank: number,
     isRamp: boolean,
+    oneway: OnewayDirection,
     out: RoadSegment[],
 ): void {
     for (const [idx, pt] of coords.entries()) {
@@ -204,6 +224,7 @@ function pushLineCoords(
             lat2: pt[1],
             roadRank,
             isRamp,
+            oneway,
         });
     }
 }
@@ -215,22 +236,53 @@ export function extractRoadSegments(features: readonly GeoJsonLineFeature[]): Ro
         if (!geom || !Array.isArray(geom.coordinates)) continue;
         const rank = roadRankFor(feature.layer?.id, feature.properties);
         const ramp = isRampFeature(feature.properties);
+        const oneway = parseOneway(feature.properties);
         if (geom.type === "LineString") {
-            pushLineCoords(geom.coordinates, rank, ramp, segments);
+            pushLineCoords(geom.coordinates, rank, ramp, oneway, segments);
         } else if (geom.type === "MultiLineString") {
             for (const line of geom.coordinates) {
-                if (Array.isArray(line)) pushLineCoords(line, rank, ramp, segments);
+                if (Array.isArray(line)) pushLineCoords(line, rank, ramp, oneway, segments);
             }
         }
     }
     return segments;
 }
 
-// Bidirectional angle difference in [0, 90]: a road segment is undirected so
-// headings 0° and 180° both align with a north-south road.
+// Directed angle difference in [0, 180]: distinguishes forward travel (0°) from
+// opposite-direction oncoming traffic (180°) on one-way carriageways.
+export function directedAngleDiff(aDeg: number, bDeg: number): number {
+    return Math.abs(((((aDeg - bDeg) % 360) + 540) % 360) - 180);
+}
+
+// Bidirectional angle difference in [0, 90]: a two-way road segment is
+// undirected so headings 0° and 180° both align with a north-south road.
 export function bidirectionalAngleDiff(aDeg: number, bDeg: number): number {
-    const raw = Math.abs(((((aDeg - bDeg) % 360) + 540) % 360) - 180);
+    const raw = directedAngleDiff(aDeg, bDeg);
     return raw > 90 ? 180 - raw : raw;
+}
+
+function resolveTravelBearing(
+    geomBearingDeg: number,
+    oneway: OnewayDirection,
+    referenceBearingDeg: number | null,
+): number {
+    if (oneway === 1) return geomBearingDeg;
+    if (oneway === -1) return (geomBearingDeg + 180) % 360;
+    if (referenceBearingDeg !== null && Number.isFinite(referenceBearingDeg)) {
+        const forwardDiff = directedAngleDiff(referenceBearingDeg, geomBearingDeg);
+        if (forwardDiff > 90) return (geomBearingDeg + 180) % 360;
+    }
+    return geomBearingDeg;
+}
+
+function segmentAngleDiff(
+    refDeg: number,
+    travelBearingDeg: number,
+    oneway: OnewayDirection,
+): number {
+    return oneway !== 0
+        ? directedAngleDiff(refDeg, travelBearingDeg)
+        : bidirectionalAngleDiff(refDeg, travelBearingDeg);
 }
 
 function metersBetween(
@@ -299,6 +351,7 @@ function evaluateCandidates(
     if (segments.length === 0) return { winner: null, continuation: null };
     const cosLat = Math.max(0.1, Math.cos(lat * DEG_TO_RAD));
     const hasHeading = headingDeg !== null && Number.isFinite(headingDeg);
+    const refBearing = hasHeading ? headingDeg : ctx.prevRoadBearingDeg;
     const hasCorridor =
         ctx.prevRoadBearingDeg !== null &&
         ctx.prevSnappedLat !== null &&
@@ -317,12 +370,27 @@ function evaluateCandidates(
         const proj = projectOntoSegment(lat, lon, seg, cosLat);
         if (proj.distM > MAX_SNAP_DISTANCE_M) continue;
 
+        const oneway: OnewayDirection = seg.oneway ?? 0;
+        const travelBearingDeg = resolveTravelBearing(proj.bearingDeg, oneway, refBearing);
+
+        // Hard opposite-direction guard on one-way carriageways: when stopped
+        // at a red light (heading unknown) with a prior forward lock, never flip
+        // 180° onto the oncoming carriageway across the median.
+        if (
+            oneway !== 0 &&
+            !hasHeading &&
+            ctx.prevRoadBearingDeg !== null &&
+            directedAngleDiff(ctx.prevRoadBearingDeg, travelBearingDeg) > 90
+        ) {
+            continue;
+        }
+
         const roadRank = seg.roadRank ?? ctx.prevRoadRank ?? 2;
         const isRamp = Boolean(seg.isRamp);
 
         const prevBearingDiff =
             ctx.prevRoadBearingDeg !== null
-                ? bidirectionalAngleDiff(ctx.prevRoadBearingDeg, proj.bearingDeg)
+                ? segmentAngleDiff(ctx.prevRoadBearingDeg, travelBearingDeg, oneway)
                 : null;
         const hysteresis =
             prevBearingDiff !== null && prevBearingDiff < HYSTERESIS_ANGLE_DEG
@@ -371,10 +439,11 @@ function evaluateCandidates(
         const candidate: RoadSnapResult = {
             lat: proj.lat,
             lon: proj.lon,
-            roadBearingDeg: proj.bearingDeg,
+            roadBearingDeg: travelBearingDeg,
             distanceMeters: proj.distM,
             roadRank,
             isRamp,
+            oneway,
         };
 
         if (!best.any || score < best.any.score) {
@@ -382,7 +451,7 @@ function evaluateCandidates(
         }
 
         if (hasHeading) {
-            const angleDiff = bidirectionalAngleDiff(headingDeg, proj.bearingDeg);
+            const angleDiff = segmentAngleDiff(headingDeg, travelBearingDeg, oneway);
             if (angleDiff <= MAX_HEADING_DIFF_DEG) {
                 const alignedScore = score + angleDiff * HEADING_PENALTY_M_PER_DEG;
                 if (!best.aligned || alignedScore < best.aligned.score) {
@@ -406,7 +475,8 @@ function evaluateCandidates(
                 !(isRamp && !ctx.prevIsRamp) &&
                 (ctx.prevRoadRank === null || roadRank >= ctx.prevRoadRank)
             ) {
-                const contScore = proj.distM + angleDiff * HEADING_PENALTY_M_PER_DEG;
+                const contScore =
+                    proj.distM - corridorBonus + angleDiff * HEADING_PENALTY_M_PER_DEG;
                 if (!best.continuation || contScore < best.continuation.score) {
                     best.continuation = { score: contScore, result: candidate };
                 }
@@ -496,9 +566,10 @@ export function createRoadSnapper(): RoadSnapper {
                 Number.isFinite(headingDeg)
             ) {
                 const cosLat = Math.max(0.1, Math.cos(lat * DEG_TO_RAD));
-                const bearingShift = bidirectionalAngleDiff(
+                const bearingShift = segmentAngleDiff(
                     state.prevRoadBearingDeg,
                     winner.roadBearingDeg,
+                    winner.oneway,
                 );
                 const lateralShift = metersBetween(
                     continuation.lat,
@@ -507,31 +578,55 @@ export function createRoadSnapper(): RoadSnapper {
                     winner.lon,
                     cosLat,
                 );
+                const contCrossTrack =
+                    state.prevSnappedLat !== null && state.prevSnappedLon !== null
+                        ? crossTrackMeters(
+                              state.prevSnappedLat,
+                              state.prevSnappedLon,
+                              state.prevRoadBearingDeg,
+                              continuation.lat,
+                              continuation.lon,
+                              cosLat,
+                          )
+                        : Number.POSITIVE_INFINITY;
+                const isParallelCarriagewayJump =
+                    lateralShift >= PARALLEL_JUMP_LATERAL_M &&
+                    contCrossTrack <= PARALLEL_JUMP_CORRIDOR_M &&
+                    winner.distanceMeters + PARALLEL_JUMP_DIST_MARGIN_M >=
+                        continuation.distanceMeters;
                 const isDiverging =
                     bearingShift >= BRANCH_DIVERGENCE_DEG ||
                     (winner.isRamp && !state.prevIsRamp) ||
                     (state.prevRoadRank !== null &&
                         winner.roadRank < state.prevRoadRank &&
-                        lateralShift >= BRANCH_LATERAL_SHIFT_M);
+                        lateralShift >= BRANCH_LATERAL_SHIFT_M) ||
+                    isParallelCarriagewayJump;
 
                 if (isDiverging) {
-                    const winnerHeadingDiff = bidirectionalAngleDiff(
+                    const winnerHeadingDiff = segmentAngleDiff(
                         headingDeg,
                         winner.roadBearingDeg,
+                        winner.oneway,
                     );
-                    const contHeadingDiff = bidirectionalAngleDiff(
+                    const contHeadingDiff = segmentAngleDiff(
                         headingDeg,
                         continuation.roadBearingDeg,
+                        continuation.oneway,
                     );
                     const headingClearlyFavorsBranch =
+                        !isParallelCarriagewayJump &&
                         winnerHeadingDiff + BRANCH_CLEAR_HEADING_ADVANTAGE_DEG < contHeadingDiff;
 
                     if (!headingClearlyFavorsBranch) {
+                        if (isParallelCarriagewayJump) {
+                            return commit(continuation, true);
+                        }
                         const samePendingBranch =
                             state.pendingBranchBearingDeg !== null &&
-                            bidirectionalAngleDiff(
+                            segmentAngleDiff(
                                 state.pendingBranchBearingDeg,
                                 winner.roadBearingDeg,
+                                winner.oneway,
                             ) <= CONTINUATION_BEARING_DEG;
                         state.pendingBranchFixes = samePendingBranch
                             ? state.pendingBranchFixes + 1

@@ -50,14 +50,12 @@ import com.butcher.launcher.core.common.butcherUserAgent
 import com.butcher.launcher.core.map.OfflineMapTileCache
 import com.butcher.launcher.core.settings.MapStylePreset
 import com.butcher.launcher.ui.theme.LocalButcherThemeSpec
-import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val TAG = "ButcherMapView"
 private const val APPASSETS_HOST = "appassets.androidplatform.net"
 private const val APPASSETS_ORIGIN = "https://$APPASSETS_HOST"
 private const val OSM_PAGE_URL = "$APPASSETS_ORIGIN/assets/web/index.html?backend=osm"
-private const val DARK_STYLE_URL = "$APPASSETS_ORIGIN/assets/map/standard-dark.json"
 private const val FEMTO_DARK_STYLE_URL = "$APPASSETS_ORIGIN/assets/map/femto-dark.json"
 private const val MARKER_POS_PERCENT = 24f
 private const val BOTTOM_SAFE_FRACTION = 0.08f
@@ -71,42 +69,8 @@ internal data class MapCameraParams(
     val show3dBuildings: Boolean,
 )
 
-internal data class MapColorOverrides(
-    val vehicleHex: String = "",
-    val roadMajorHex: String = "",
-    val roadMinorHex: String = "",
-    val backgroundHex: String = "",
-    val waterHex: String = "",
-    val buildingHex: String = "",
-) {
-    val hasAny: Boolean
-        get() =
-            vehicleHex.isNotBlank() ||
-                roadMajorHex.isNotBlank() ||
-                roadMinorHex.isNotBlank() ||
-                backgroundHex.isNotBlank() ||
-                waterHex.isNotBlank() ||
-                buildingHex.isNotBlank()
-}
-
-private val HEX_COLOR_REGEX = Regex("^#[0-9A-Fa-f]{6}$")
-
-private fun sanitizeHex(raw: String): String = raw.trim().takeIf { HEX_COLOR_REGEX.matches(it) }.orEmpty()
-
-private fun shiftHexLuminance(
-    hex: String,
-    delta: Int,
-): String {
-    val clean = hex.removePrefix("#")
-    if (clean.length != 6) return hex
-    val r = (clean.substring(0, 2).toInt(16) + delta).coerceIn(0, 255)
-    val g = (clean.substring(2, 4).toInt(16) + delta).coerceIn(0, 255)
-    val b = (clean.substring(4, 6).toInt(16) + delta).coerceIn(0, 255)
-    return "#%02X%02X%02X".format(Locale.US, r, g, b)
-}
-
 /**
- * Full-screen MapLibre GL WebView with center-locked camera and dynamic preset recoloring.
+ * Full-screen MapLibre GL WebView with center-locked camera and Butcher Default styling.
  */
 @Composable
 internal fun ButcherMapView(
@@ -122,8 +86,7 @@ internal fun ButcherMapView(
     bottomSafeFraction: Float = BOTTOM_SAFE_FRACTION,
     leftSafeFraction: Float = 0f,
     speedMps: Float = 0f,
-    mapStylePreset: MapStylePreset = MapStylePreset.BUTCHER_DEFAULT,
-    colorOverrides: MapColorOverrides = MapColorOverrides(),
+    mapStylePreset: MapStylePreset = MapStylePreset.FEMTO_OPENMAP,
     clockSyncNonce: Int = 0,
 ) {
     val context = LocalContext.current
@@ -142,104 +105,24 @@ internal fun ButcherMapView(
     var rendererGeneration by remember { mutableIntStateOf(0) }
     var fatalReloadCount by remember { mutableIntStateOf(0) }
     var lastHandledRecenterNonce by remember { mutableIntStateOf(recenterNonce) }
+    var lastHandledClockSyncNonce by remember { mutableIntStateOf(clockSyncNonce) }
 
     val styleUrl =
         when (mapStylePreset) {
-            MapStylePreset.BUTCHER_DEFAULT -> DARK_STYLE_URL
-
-            MapStylePreset.FEMTO_OPENMAP,
-            MapStylePreset.OLED_STEALTH,
-            -> FEMTO_DARK_STYLE_URL
+            MapStylePreset.FEMTO_OPENMAP -> FEMTO_DARK_STYLE_URL
         }
-    val usePresetAccent = true
-    val customVehicle = sanitizeHex(colorOverrides.vehicleHex)
-    val customRoadMajor = sanitizeHex(colorOverrides.roadMajorHex)
-    val customRoadMinor = sanitizeHex(colorOverrides.roadMinorHex)
-    val customBg = sanitizeHex(colorOverrides.backgroundHex)
-    val customWater = sanitizeHex(colorOverrides.waterHex)
-    val customBuilding = sanitizeHex(colorOverrides.buildingHex)
-    val hasCustomRecolor =
-        customRoadMajor.isNotEmpty() ||
-            customRoadMinor.isNotEmpty() ||
-            customBg.isNotEmpty() ||
-            customWater.isNotEmpty() ||
-            customBuilding.isNotEmpty()
-    val presetBgHex =
-        when (mapStylePreset) {
-            MapStylePreset.BUTCHER_DEFAULT -> mapPalette.bgHex
-            MapStylePreset.FEMTO_OPENMAP -> "#121318"
-            MapStylePreset.OLED_STEALTH -> "#040405"
-        }
-    val presetBuildingHex =
-        when (mapStylePreset) {
-            MapStylePreset.BUTCHER_DEFAULT -> mapPalette.buildingHex
-            MapStylePreset.FEMTO_OPENMAP -> "#363A46"
-            MapStylePreset.OLED_STEALTH -> "#1D1F25"
-        }
-    val baseAccentBg =
-        when (mapStylePreset) {
-            MapStylePreset.BUTCHER_DEFAULT -> mapPalette.accentBg
-            MapStylePreset.FEMTO_OPENMAP -> "#121318"
-            MapStylePreset.OLED_STEALTH -> "#040405"
-        }
-    val baseAccentWater =
-        when (mapStylePreset) {
-            MapStylePreset.BUTCHER_DEFAULT -> mapPalette.accentWater
-            MapStylePreset.FEMTO_OPENMAP -> "#162A47"
-            MapStylePreset.OLED_STEALTH -> "#0C0D0F"
-        }
-    val baseAccentLand =
-        when (mapStylePreset) {
-            MapStylePreset.BUTCHER_DEFAULT -> mapPalette.accentLand
-            MapStylePreset.FEMTO_OPENMAP -> "#1A1B20"
-            MapStylePreset.OLED_STEALTH -> "#090A0C"
-        }
-    val baseAccentRoadMajor =
-        when (mapStylePreset) {
-            MapStylePreset.BUTCHER_DEFAULT -> mapPalette.accentRoadMajor
-            MapStylePreset.FEMTO_OPENMAP -> "#C5C6D0"
-            MapStylePreset.OLED_STEALTH -> "#C4C8D0"
-        }
-    val baseAccentRoadMinor =
-        when (mapStylePreset) {
-            MapStylePreset.BUTCHER_DEFAULT -> mapPalette.accentRoadMinor
-            MapStylePreset.FEMTO_OPENMAP -> "#535866"
-            MapStylePreset.OLED_STEALTH -> "#333740"
-        }
-    val baseAccentRoadCasing =
-        when (mapStylePreset) {
-            MapStylePreset.BUTCHER_DEFAULT -> mapPalette.accentRoadCasing
-            MapStylePreset.FEMTO_OPENMAP -> "#1E1F25"
-            MapStylePreset.OLED_STEALTH -> "#020203"
-        }
-    val baseAccentBuilding =
-        when (mapStylePreset) {
-            MapStylePreset.BUTCHER_DEFAULT -> mapPalette.accentBuilding
-            MapStylePreset.FEMTO_OPENMAP -> "#363A46"
-            MapStylePreset.OLED_STEALTH -> "#1D1F25"
-        }
-    val baseAccentLabel =
-        when (mapStylePreset) {
-            MapStylePreset.BUTCHER_DEFAULT -> mapPalette.accentLabel
-            MapStylePreset.FEMTO_OPENMAP -> "#E3E2E9"
-            MapStylePreset.OLED_STEALTH -> "#F4F4F5"
-        }
-    val sendBg = customBg.ifEmpty { baseAccentBg }
-    val sendWater = customWater.ifEmpty { baseAccentWater }
-    val sendLand = if (customBg.isNotEmpty()) shiftHexLuminance(customBg, 10) else baseAccentLand
-    val sendRoadMajor = customRoadMajor.ifEmpty { baseAccentRoadMajor }
-    val sendRoadMinor = customRoadMinor.ifEmpty { baseAccentRoadMinor }
-    val sendRoadCasing = baseAccentRoadCasing
-    val sendBuilding = customBuilding.ifEmpty { baseAccentBuilding }
-    val sendLabel = baseAccentLabel
-    val defaultMarker = mapPalette.markerHex
-    val markerColor = customVehicle.ifEmpty { defaultMarker }
-    val buildingColor = customBuilding.ifEmpty { presetBuildingHex }
-    val effectiveBg = customBg.ifEmpty { presetBgHex }
-    val bgColorInt = remember(effectiveBg) { effectiveBg.toColorInt() }
-    val styleKey =
-        "${themeSpec.preset.name}:${mapStylePreset.name}:$styleUrl:" +
-            "$customBg:$customWater:$customRoadMajor:$customRoadMinor:$customBuilding"
+    val sendBg = "#121318"
+    val sendWater = "#162A47"
+    val sendLand = "#1A1B20"
+    val sendRoadMajor = "#C5C6D0"
+    val sendRoadMinor = "#535866"
+    val sendRoadCasing = "#1E1F25"
+    val sendBuilding = "#363A46"
+    val sendLabel = "#E3E2E9"
+    val markerColor = mapPalette.markerHex
+    val buildingColor = sendBuilding
+    val bgColorInt = remember(sendBg) { sendBg.toColorInt() }
+    val styleKey = "${themeSpec.preset.name}:${mapStylePreset.name}:$styleUrl"
     val cursorSpeedFactor =
         (((speedMps * 3.6f - 30f) / 90f).coerceIn(0f, 1f) * 20f).roundToInt() / 20f
     val currentMarkerColor by rememberUpdatedState(markerColor)
@@ -247,7 +130,6 @@ internal fun ButcherMapView(
     val currentLeftSafe by rememberUpdatedState(leftSafeFraction)
     val currentCursorSpeedFactor by rememberUpdatedState(cursorSpeedFactor)
     var appliedStyleKey by remember { mutableStateOf("") }
-    var initialLoadedStyleUrl by remember { mutableStateOf("") }
     val allowedTileHosts =
         remember {
             OfflineMapTileCache.hostsFromUrls(listOf(BuildConfig.MAP_TILE_HOST))
@@ -291,7 +173,6 @@ internal fun ButcherMapView(
                     Lifecycle.Event.ON_PAUSE -> {
                         pendingResume?.let { view.removeCallbacks(it) }
                         pendingResume = null
-                        view.onPause()
                     }
 
                     else -> {}
@@ -322,11 +203,11 @@ internal fun ButcherMapView(
     }
 
     LaunchedEffect(clockSyncNonce, pageLoaded, webViewRef) {
-        if (clockSyncNonce <= 0) return@LaunchedEffect
+        if (clockSyncNonce <= 0 || clockSyncNonce == lastHandledClockSyncNonce) return@LaunchedEffect
+        if (!pageLoaded) return@LaunchedEffect
+        lastHandledClockSyncNonce = clockSyncNonce
         tileCache.resetLiveCircuitBreaker()
-        if (pageLoaded) {
-            webViewRef?.evaluateJavascript("window.refreshTiles && window.refreshTiles()", null)
-        }
+        webViewRef?.evaluateJavascript("window.refreshTiles && window.refreshTiles()", null)
     }
 
     LaunchedEffect(bgColorInt, webViewRef) {
@@ -337,13 +218,7 @@ internal fun ButcherMapView(
         val view = webViewRef ?: return@LaunchedEffect
         if (!pageLoaded) return@LaunchedEffect
         if (styleKey == appliedStyleKey) return@LaunchedEffect
-        val isInitialPlainStyle =
-            appliedStyleKey.isEmpty() &&
-                !usePresetAccent &&
-                !hasCustomRecolor &&
-                styleUrl == initialLoadedStyleUrl
         appliedStyleKey = styleKey
-        if (isInitialPlainStyle) return@LaunchedEffect
         val script =
             "window.setStyleUrl && window.setStyleUrl(" +
                 "'$styleUrl'," +
@@ -450,7 +325,7 @@ internal fun ButcherMapView(
                             .build()
                     val bridge =
                         ButcherMapBridge(
-                            initialStyle = styleUrl.also { initialLoadedStyleUrl = it },
+                            initialStyle = styleUrl,
                             onFollow = { following ->
                                 mainHandler.post { currentOnFollowChanged(following) }
                             },
@@ -540,6 +415,7 @@ private fun createConfiguredWebView(
     WebView(context).apply {
         setBackgroundColor(bgColorInt)
         setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         defaultFocusHighlightEnabled = false
         isFocusable = false
         isFocusableInTouchMode = false
