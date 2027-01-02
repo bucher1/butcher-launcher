@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +47,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Music
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.TimeZone
 
 private val SCREENSAVER_CLOCK_COLOR = Color(0xFFC4C8D0)
 private val SCREENSAVER_SUBTLE_COLOR = Color(0xFF7D838E)
@@ -94,8 +94,9 @@ internal fun StealthClockScreensaverOverlay(
     BackHandler(onBack = onDismiss)
 
     val locale = LocalLocale.current.platformLocale
+    val timeZoneId = TimeZone.getDefault().id
     val clock = rememberClockDisplayParts(state.nowEpochMs, state.settings.clockFormat, locale)
-    val fullDateFmt = remember(locale) { SimpleDateFormat("EEEE, MMMM d", locale) }
+    val fullDateFmt = remember(locale, timeZoneId) { SimpleDateFormat("EEEE, MMMM d", locale) }
     val fullDateText = fullDateFmt.format(Date(state.nowEpochMs)).uppercase(locale)
 
     val (rawDriftX, rawDriftY) = screensaverDriftOffsetDp(state.nowEpochMs)
@@ -224,15 +225,16 @@ internal fun StealthClockScreensaverOverlay(
         }
 
         // Subtle Bottom Telemetry Strip (Concept 2 style: Speed | Playing Music | Weather).
-        Box(
+        Row(
             modifier =
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(horizontal = 36.dp, vertical = 22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(
-                modifier = Modifier.align(Alignment.CenterStart),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -257,45 +259,45 @@ internal fun StealthClockScreensaverOverlay(
                 )
             }
 
-            if (playingMusicText != null) {
-                Row(
-                    modifier =
-                        Modifier
-                            .align(Alignment.Center)
-                            .widthIn(max = 380.dp)
-                            .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Lucide.Music,
-                        contentDescription = null,
-                        tint = SCREENSAVER_ICON_COLOR,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = playingMusicText,
-                        style =
-                            TextStyle(
-                                fontFamily = FontFamily.Default,
-                                fontSize = 15.sp,
-                                lineHeight = 20.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = SCREENSAVER_TELEMETRY_COLOR,
-                                textDirection = TextDirection.Content,
-                                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                            ),
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier =
-                            Modifier.basicMarquee(
-                                iterations = Int.MAX_VALUE,
-                                repeatDelayMillis = 2_400,
-                                initialDelayMillis = 1_600,
-                                spacing = MarqueeSpacing(32.dp),
-                                velocity = 26.dp,
-                            ),
-                    )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (playingMusicText != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Lucide.Music,
+                            contentDescription = null,
+                            tint = SCREENSAVER_ICON_COLOR,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = playingMusicText,
+                            style =
+                                TextStyle(
+                                    fontFamily = FontFamily.Default,
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = SCREENSAVER_TELEMETRY_COLOR,
+                                    textDirection = TextDirection.Content,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier =
+                                Modifier.basicMarquee(
+                                    iterations = Int.MAX_VALUE,
+                                    repeatDelayMillis = 2_400,
+                                    initialDelayMillis = 1_600,
+                                    spacing = MarqueeSpacing(32.dp),
+                                    velocity = 26.dp,
+                                ),
+                        )
+                    }
                 }
             }
 
@@ -304,7 +306,6 @@ internal fun StealthClockScreensaverOverlay(
                 val tempDisplay = celsiusToDisplayTemp(weather.temperatureC, useF)
                 val unit = if (useF) "°F" else "°C"
                 Row(
-                    modifier = Modifier.align(Alignment.CenterEnd),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {

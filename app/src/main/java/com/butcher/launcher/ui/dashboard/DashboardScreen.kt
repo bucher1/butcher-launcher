@@ -137,6 +137,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -292,6 +293,7 @@ internal fun DashboardScreen(
             speedMps = state.speedMps,
             mapStylePreset = state.settings.mapStylePreset,
             clockSyncNonce = state.clockSyncNonce,
+            isObscured = showExpandedMusic || showScreensaver,
             modifier = Modifier.fillMaxSize().hazeSource(hazeState),
         )
 
@@ -535,7 +537,7 @@ internal fun CompactTopStatusPill(
     onWeatherClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val clock = rememberClockDisplayParts(nowEpochMs, settings.clockFormat)
+    val clock = rememberClockDisplayParts(nowEpochMs, settings.clockFormat, LocalLocale.current.platformLocale)
     val pillShape = RoundedCornerShape(LocalButcherGlassConfig.current.cornerRadiusDp.dp)
     val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
     val isNightFallback = isLocalNightHour(nowEpochMs)
@@ -1290,9 +1292,10 @@ private fun WeatherForecastDialog(
 ) {
     val unit = if (useFahrenheit) "°F" else "°C"
     val locale = LocalLocale.current.platformLocale
+    val timeZoneId = TimeZone.getDefault().id
     val use24h = clockFormat == ClockFormatPreference.H24
-    val hourFmt = remember(use24h, locale) { SimpleDateFormat(if (use24h) "HH:00" else "ha", locale) }
-    val dayFmt = remember(locale) { SimpleDateFormat("EEE, d MMM", locale) }
+    val hourFmt = remember(use24h, locale, timeZoneId) { SimpleDateFormat(if (use24h) "HH:00" else "ha", locale) }
+    val dayFmt = remember(locale, timeZoneId) { SimpleDateFormat("EEE, d MMM", locale) }
     val sourceSubtitle =
         remember(weather?.fetchedAtEpochMs, online, nowEpochMs) {
             formatWeatherSourceSubtitle(

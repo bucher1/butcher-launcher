@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +58,8 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -83,7 +86,9 @@ import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.SkipBack
 import com.composables.icons.lucide.SkipForward
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToLong
 
 private val MUSIC_CARD_WIDTH = 472.dp
@@ -642,7 +647,7 @@ private const val BLUR_RADIUS = 3
 
 private fun createBlurredBackdropBitmap(source: Bitmap?): ImageBitmap? {
     if (source == null || source.isRecycled || source.width <= 0 || source.height <= 0) return null
-    val needsSoftwareCopy = source.config == Bitmap.Config.HARDWARE
+    val needsSoftwareCopy = source.config == Bitmap.Config.HARDWARE || source.config == null
     val readable =
         if (needsSoftwareCopy) {
             try {
@@ -818,7 +823,16 @@ internal fun ExpandedCarPlayMusicOverlay(
     BackHandler(onBack = onDismiss)
     val progress = rememberLiveTrackProgress(music = music, onSeek = onSeek)
     val artworkBitmap = remember(music.artwork) { music.artwork?.takeUnless { it.isRecycled }?.asImageBitmap() }
-    val blurredBackdrop = remember(music.artwork) { createBlurredBackdropBitmap(music.artwork) }
+    val blurredBackdrop by
+        produceState<ImageBitmap?>(initialValue = null, key1 = music.artwork) {
+            val source = music.artwork
+            value =
+                if (source == null || source.isRecycled) {
+                    null
+                } else {
+                    withContext(Dispatchers.Default) { createBlurredBackdropBitmap(source) }
+                }
+        }
     val backdropInteraction = remember { MutableInteractionSource() }
 
     Box(
@@ -1011,21 +1025,39 @@ internal fun ExpandedCarPlayMusicOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(56.dp),
                 ) {
-                    IconButton(onClick = onPrev, modifier = Modifier.size(58.dp)) {
+                    IconButton(
+                        onClick = onPrev,
+                        modifier =
+                            Modifier
+                                .size(58.dp)
+                                .semantics { contentDescription = "Previous" },
+                    ) {
                         CarPlayDoubleChevronIcon(
                             forward = false,
                             tint = Color.White,
                             modifier = Modifier.size(width = 34.dp, height = 24.dp),
                         )
                     }
-                    IconButton(onClick = onPlayPause, modifier = Modifier.size(68.dp)) {
+                    IconButton(
+                        onClick = onPlayPause,
+                        modifier =
+                            Modifier
+                                .size(68.dp)
+                                .semantics { contentDescription = if (music.isPlaying) "Pause" else "Play" },
+                    ) {
                         CarPlayPlayPauseIcon(
                             isPlaying = music.isPlaying,
                             tint = Color.White,
                             modifier = Modifier.size(36.dp),
                         )
                     }
-                    IconButton(onClick = onNext, modifier = Modifier.size(58.dp)) {
+                    IconButton(
+                        onClick = onNext,
+                        modifier =
+                            Modifier
+                                .size(58.dp)
+                                .semantics { contentDescription = "Next" },
+                    ) {
                         CarPlayDoubleChevronIcon(
                             forward = true,
                             tint = Color.White,

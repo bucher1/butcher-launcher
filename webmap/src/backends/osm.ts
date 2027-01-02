@@ -105,6 +105,9 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
         routeAlternatives: null as RouteAlternatives | null,
         // Current smoothed speed (m/s) pushed by the host for speed-aware road snapping.
         speedMps: null as number | null,
+        // Cached drivable road layer IDs for the active style so snapToRenderedRoad
+        // avoids cloning the entire style JSON via liveMap.getStyle() on every GPS fix.
+        roadLayerIds: null as string[] | null,
     };
 
     try {
@@ -138,15 +141,25 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
             liveMap.off("render", onFirstRender);
         };
         liveMap.on("render", onFirstRender);
+        function refreshRoadLayerIds(): void {
+            const style = liveMap.getStyle();
+            state.roadLayerIds = (style?.layers ?? [])
+                .filter((layer) => layer.type === "line" && isDrivableRoadLayerId(layer.id))
+                .map((layer) => layer.id);
+        }
         liveMap.on("load", () => {
             styleWatchdog.onStyleLoaded();
+            refreshRoadLayerIds();
             log("load");
         });
         // `load` fires once per map; every later style swap reports through
         // `style.load`. Tracking both keeps the style watchdog honest across
         // swaps, so a swap to a style that never arrives (a mistyped custom
         // URL) is judged the way a cold start is — see setStyleUrl.
-        liveMap.on("style.load", () => styleWatchdog.onStyleLoaded());
+        liveMap.on("style.load", () => {
+            styleWatchdog.onStyleLoaded();
+            refreshRoadLayerIds();
+        });
 
         // WebGL context loss is usually TRANSIENT on mobile / WebView GPUs,
         // and MapLibre auto-recovers: it preventDefault()s the loss, saves
@@ -194,6 +207,7 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
         });
 
         function applyStyle(): void {
+            state.roadLayerIds = null;
             liveMap.setStyle(state.currentStyleUrl, {
                 transformStyle: (_previous, next) =>
                     injectFeatures(next, {
@@ -221,10 +235,8 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
             headingDeg: number,
         ): { lat: number; lon: number } | null {
             if (!liveMap.isStyleLoaded()) return null;
-            const style = liveMap.getStyle();
-            const roadLayers = (style?.layers ?? [])
-                .filter((layer) => layer.type === "line" && isDrivableRoadLayerId(layer.id))
-                .map((layer) => layer.id);
+            if (state.roadLayerIds === null) refreshRoadLayerIds();
+            const roadLayers = state.roadLayerIds ?? [];
             if (roadLayers.length === 0) return null;
             const pt = liveMap.project([lon, lat]);
             const boxPx = 44;
@@ -246,6 +258,7 @@ export function init(reporter: PageReporter, pending: PendingBridgeCalls): void 
             chevron: chevronHandles(),
             map: liveMap,
             snapToRoad: snapToRenderedRoad,
+            reportBearing: false,
             createGeoMarker: (el, lngLat) =>
                 new Marker({
                     element: el,

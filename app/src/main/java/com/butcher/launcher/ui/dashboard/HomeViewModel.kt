@@ -46,9 +46,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -61,6 +63,8 @@ private const val STALE_SPEED_TIMEOUT_MS = 1_100L
 private const val RESUME_SPEED_GRACE_MS = 2_500L
 private const val STALE_SPEED_CHECK_MS = 200L
 private const val LIVE_GPS_LOSS_TIMEOUT_MS = 12_000L
+private const val GPS_WEATHER_CHECK_COOLDOWN_MS = 60_000L
+private const val GPS_WEATHER_MOVE_THRESHOLD_DEG = 0.05
 internal const val AUTO_ZOOM_HOLD_IN_MS = 2_500L
 
 internal data class AutoSyncStatus(
@@ -112,9 +116,23 @@ private data class SpeedLookupResult(
     val hasFreshSpeed: Boolean,
 )
 
+private data class DockConfigSlice(
+    val showDockPhone: Boolean,
+    val showDockVoice: Boolean,
+    val showDockVideo: Boolean,
+    val showDockVehicle: Boolean,
+    val dockMusicPackage: String,
+    val dockNavPackage: String,
+    val dockBrowserPackage: String,
+    val dockPhonePackage: String,
+    val dockVoicePackage: String,
+    val dockVideoPackage: String,
+    val dockVehiclePackage: String,
+)
+
 private data class AppsDockBundle(
     val installed: List<AppEntry>,
-    val customOrder: List<String>,
+    val resolvedDockItems: List<DockItem>,
 )
 
 private data class ClockSyncPair(
@@ -162,6 +180,15 @@ internal class HomeViewModel(
 
     @Volatile
     private var lastForegroundResumeElapsedMs: Long = 0L
+
+    @Volatile
+    private var lastGpsWeatherCheckElapsedMs: Long = 0L
+
+    @Volatile
+    private var lastGpsWeatherCheckLat: Double = Double.NaN
+
+    @Volatile
+    private var lastGpsWeatherCheckLon: Double = Double.NaN
 
     private val weatherRefreshInFlight = AtomicBoolean(false)
     private val lastObservedUnmeteredWifi = AtomicBoolean(false)
@@ -423,11 +450,23 @@ internal class HomeViewModel(
                     val unlimitedAllowed =
                         net.isUnmeteredWifi || latestSettingsState.value.allowMeteredDownloads
                     mapCacheManager.ensureSpeedLimitsAroundOnce(fix.latitude, fix.longitude)
-                    triggerWeatherRefresh(
-                        lat = fix.latitude,
-                        lon = fix.longitude,
-                        allowHeavy = unlimitedAllowed,
-                    )
+                    val movedFar =
+                        !lastGpsWeatherCheckLat.isFinite() ||
+                            abs(fix.latitude - lastGpsWeatherCheckLat) >= GPS_WEATHER_MOVE_THRESHOLD_DEG ||
+                            abs(fix.longitude - lastGpsWeatherCheckLon) >= GPS_WEATHER_MOVE_THRESHOLD_DEG
+                    val weatherCheckDue =
+                        lastGpsWeatherCheckElapsedMs == 0L ||
+                            nowElapsed - lastGpsWeatherCheckElapsedMs >= GPS_WEATHER_CHECK_COOLDOWN_MS
+                    if (movedFar || weatherCheckDue) {
+                        lastGpsWeatherCheckElapsedMs = nowElapsed
+                        lastGpsWeatherCheckLat = fix.latitude
+                        lastGpsWeatherCheckLon = fix.longitude
+                        triggerWeatherRefresh(
+                            lat = fix.latitude,
+                            lon = fix.longitude,
+                            allowHeavy = unlimitedAllowed,
+                        )
+                    }
                 }
             }
         }
@@ -550,12 +589,53 @@ internal class HomeViewModel(
             StatusClockBundle(net, nowMs, hasLocPerm, isDefaultHome, syncPair)
         }
 
+    private val dockSettingsFlow =
+        settingsRepo.settingsFlow
+            .map { s ->
+                DockConfigSlice(
+                    showDockPhone = s.showDockPhone,
+                    showDockVoice = s.showDockVoice,
+                    showDockVideo = s.showDockVideo,
+                    showDockVehicle = s.showDockVehicle,
+                    dockMusicPackage = s.dockMusicPackage,
+                    dockNavPackage = s.dockNavPackage,
+                    dockBrowserPackage = s.dockBrowserPackage,
+                    dockPhonePackage = s.dockPhonePackage,
+                    dockVoicePackage = s.dockVoicePackage,
+                    dockVideoPackage = s.dockVideoPackage,
+                    dockVehiclePackage = s.dockVehiclePackage,
+                )
+            }.distinctUntilChanged()
+
     private val appsBundleFlow =
         combine(
             appsRepo.appsFlow(),
             dockStore.dockOrderFlow,
-        ) { installed, customOrder ->
-            AppsDockBundle(installed = installed, customOrder = customOrder)
+            dockSettingsFlow,
+        ) { installed, customOrder, dockCfg ->
+            val dockSettings =
+                ButcherSettings(
+                    showDockPhone = dockCfg.showDockPhone,
+                    showDockVoice = dockCfg.showDockVoice,
+                    showDockVideo = dockCfg.showDockVideo,
+                    showDockVehicle = dockCfg.showDockVehicle,
+                    dockMusicPackage = dockCfg.dockMusicPackage,
+                    dockNavPackage = dockCfg.dockNavPackage,
+                    dockBrowserPackage = dockCfg.dockBrowserPackage,
+                    dockPhonePackage = dockCfg.dockPhonePackage,
+                    dockVoicePackage = dockCfg.dockVoicePackage,
+                    dockVideoPackage = dockCfg.dockVideoPackage,
+                    dockVehiclePackage = dockCfg.dockVehiclePackage,
+                )
+            AppsDockBundle(
+                installed = installed,
+                resolvedDockItems =
+                    dockStore.resolveDockItems(
+                        customOrder = customOrder,
+                        installed = installed,
+                        settings = dockSettings,
+                    ),
+            )
         }
 
     val uiState: StateFlow<DashboardUiState> =
@@ -570,12 +650,6 @@ internal class HomeViewModel(
             val useMph = core.settings.resolveUseMph()
             val rawLimitKmh =
                 if (core.settings.showSpeedLimit) speedData.rawSpeedLimitKmh else null
-            val resolvedDockItems =
-                dockStore.resolveDockItems(
-                    customOrder = appsBundle.customOrder,
-                    installed = appsBundle.installed,
-                    settings = core.settings,
-                )
             DashboardUiState(
                 settings = core.settings,
                 location = speedData.location,
@@ -591,7 +665,7 @@ internal class HomeViewModel(
                 isWeatherRefreshing = core.weatherUi.isRefreshing,
                 music = music,
                 installedApps = appsBundle.installed,
-                dockItems = resolvedDockItems,
+                dockItems = appsBundle.resolvedDockItems,
                 cacheState = cacheState,
                 online = status.net.online,
                 metered = status.net.metered,

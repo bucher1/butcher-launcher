@@ -17,6 +17,7 @@ import com.butcher.launcher.core.location.canConfirmTeleportRelock
 import com.butcher.launcher.core.location.isDegradedStationaryDrift
 import com.butcher.launcher.core.location.isLiveFusedGnssSpec
 import com.butcher.launcher.core.location.isTeleportJump
+import com.butcher.launcher.core.location.isTeleportJumpInWindow
 import com.butcher.launcher.core.map.BahrainBounds
 import com.butcher.launcher.core.map.MAX_HOTSPOT_AUTO_UPDATE_MB
 import com.butcher.launcher.core.map.SpeedLimitSegment
@@ -29,6 +30,7 @@ import com.butcher.launcher.core.map.isWithinHotspotAutoUpdateBudget
 import com.butcher.launcher.core.map.parseMaxSpeedKmh
 import com.butcher.launcher.core.map.parseOverpassSegments
 import com.butcher.launcher.core.map.readUtf8BoundedOrNull
+import com.butcher.launcher.core.map.shouldAttemptSpeedLimitAutoFetch
 import com.butcher.launcher.core.map.tilesInBounds
 import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ButcherSettings
@@ -173,8 +175,11 @@ class ButcherCoreTests {
         assertTrue(isLiveFusedGnssSpec(accuracyMeters = 20f, hasSpeed = false, hasBearing = true))
         assertFalse(isLiveFusedGnssSpec(accuracyMeters = 20f, hasSpeed = false, hasBearing = false))
 
-        // Hard spoof jump (>= 250 m at > 90 m/s) is blocked even when spoofer fakes <= 10 m accuracy.
+        // Hard spoof jump (>= 250 m at > 90 m/s) is blocked even when spoofer fakes <= 10 m accuracy,
+        // and stays blocked across sustained spoofing beyond 15 seconds.
         assertTrue(isTeleportJump(distanceMeters = 5_000f, dtSeconds = 1.0f, accuracyMeters = 8f))
+        assertTrue(isTeleportJumpInWindow(distanceMeters = 12_000f, dtNanos = 60_000_000_000L, accuracyMeters = 8f))
+        assertFalse(isTeleportJumpInWindow(distanceMeters = 80f, dtNanos = 20_000_000_000L, accuracyMeters = 55f))
         // Normal highway driving (180 km/h = 50 m/s) and small 0.25s clean jitter (< 250 m) are never blocked.
         assertFalse(isTeleportJump(distanceMeters = 50f, dtSeconds = 1.0f, accuracyMeters = 8f))
         assertFalse(isTeleportJump(distanceMeters = 25f, dtSeconds = 0.25f, accuracyMeters = 12f))
@@ -797,5 +802,47 @@ class ButcherCoreTests {
         assertTrue(dx in -8..8 && dy in -5..5)
         val (negDx, negDy) = screensaverDriftOffsetDp(-60_000L)
         assertTrue(negDx in -8..8 && negDy in -5..5)
+
+        // Overpass speed-limit auto-fetch obeys cooldown after a failure, but retries if driver moves far away.
+        assertTrue(
+            shouldAttemptSpeedLimitAutoFetch(
+                lat = 26.25,
+                lon = 50.64,
+                nowElapsedMs = 100_000L,
+                lastFailureElapsedMs = 0L,
+                lastFailureLat = Double.NaN,
+                lastFailureLon = Double.NaN,
+            ),
+        )
+        assertFalse(
+            shouldAttemptSpeedLimitAutoFetch(
+                lat = 26.25,
+                lon = 50.64,
+                nowElapsedMs = 200_000L,
+                lastFailureElapsedMs = 100_000L,
+                lastFailureLat = 26.25,
+                lastFailureLon = 50.64,
+            ),
+        )
+        assertTrue(
+            shouldAttemptSpeedLimitAutoFetch(
+                lat = 26.45,
+                lon = 50.64,
+                nowElapsedMs = 200_000L,
+                lastFailureElapsedMs = 100_000L,
+                lastFailureLat = 26.25,
+                lastFailureLon = 50.64,
+            ),
+        )
+        assertTrue(
+            shouldAttemptSpeedLimitAutoFetch(
+                lat = 26.25,
+                lon = 50.64,
+                nowElapsedMs = 1_100_000L,
+                lastFailureElapsedMs = 100_000L,
+                lastFailureLat = 26.25,
+                lastFailureLon = 50.64,
+            ),
+        )
     }
 }

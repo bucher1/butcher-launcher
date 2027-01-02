@@ -74,6 +74,7 @@ private const val HARD_TELEPORT_JUMP_METERS = 250f
 private const val HARD_TELEPORT_CONFIRM_FIXES = 3
 private const val SPOOF_RELOCK_MIN_SPEED_MPS = 2.0f
 private const val TELEPORT_CHECK_WINDOW_NANOS = 15_000_000_000L
+private const val HARD_TELEPORT_CHECK_WINDOW_NANOS = 300_000_000_000L
 private const val MIN_BEARING_SPEED_MPS = 1.5f
 private const val MIN_BEARING_MOVE_METERS = 6f
 private const val MIN_UPDATE_INTERVAL_MS = 250L
@@ -116,6 +117,21 @@ internal fun isTeleportJump(
     if (distanceMeters / dtSeconds <= MAX_PLAUSIBLE_SPEED_MPS) return false
     if (distanceMeters >= HARD_TELEPORT_JUMP_METERS) return true
     return accuracyMeters == null || !accuracyMeters.isFinite() || accuracyMeters > 35f
+}
+
+internal fun isTeleportJumpInWindow(
+    distanceMeters: Float,
+    dtNanos: Long,
+    accuracyMeters: Float?,
+): Boolean {
+    if (dtNanos !in 1L..HARD_TELEPORT_CHECK_WINDOW_NANOS) return false
+    val isHardJump = distanceMeters.isFinite() && distanceMeters >= HARD_TELEPORT_JUMP_METERS
+    if (!isHardJump && dtNanos > TELEPORT_CHECK_WINDOW_NANOS) return false
+    return isTeleportJump(
+        distanceMeters = distanceMeters,
+        dtSeconds = dtNanos / 1_000_000_000f,
+        accuracyMeters = accuracyMeters,
+    )
 }
 
 internal fun canConfirmTeleportRelock(
@@ -405,11 +421,10 @@ internal class LocationRepository private constructor(
                             fix.provider != LocationManager.GPS_PROVIDER
                     val checkTeleport =
                         !upgradingFromCoarse && (sameProvider || downgradingFromGps || upgradingToGps)
-                    if (checkTeleport && dtNanos in 1L..TELEPORT_CHECK_WINDOW_NANOS) {
-                        val dtSec = dtNanos / 1_000_000_000f
+                    if (checkTeleport && dtNanos in 1L..HARD_TELEPORT_CHECK_WINDOW_NANOS) {
                         val distM = prevFix.distanceTo(fix)
                         val acc = if (fix.hasAccuracy()) fix.accuracy else null
-                        if (isTeleportJump(distanceMeters = distM, dtSeconds = dtSec, accuracyMeters = acc)) {
+                        if (isTeleportJumpInWindow(distanceMeters = distM, dtNanos = dtNanos, accuracyMeters = acc)) {
                             val isHardJump = distM >= HARD_TELEPORT_JUMP_METERS
                             val pending = pendingJumpCandidate
                             val distFromPending = pending?.distanceTo(fix)

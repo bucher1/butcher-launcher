@@ -106,6 +106,8 @@ export interface FollowEngineDeps {
         lon: number,
         headingDeg: number,
     ) => { lat: number; lon: number } | null;
+    // Set to false when the host ignores bearing bridge events.
+    reportBearing?: boolean;
 }
 
 // The bridge functions the engine implements; the backend module installs
@@ -375,10 +377,12 @@ export function createFollowEngine(deps: FollowEngineDeps): FollowEngine {
         });
     }
 
-    // Report the camera bearing so the host's compass overlay can track the
+    // Report the camera bearing so a host compass overlay can track the
     // map orientation in either mode (throttled — see createBearingReporter).
-    const reportBearing = createBearingReporter(reporter.report);
-    map.on("move", () => reportBearing(map.getBearing()));
+    if (deps.reportBearing !== false) {
+        const reportBearing = createBearingReporter(reporter.report);
+        map.on("move", () => reportBearing(map.getBearing()));
+    }
 
     // The camera the map shows now.
     function shownCamera(): CameraView {

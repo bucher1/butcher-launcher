@@ -1,6 +1,7 @@
 package com.butcher.launcher.core.map
 
 import android.content.Context
+import android.os.SystemClock
 import com.butcher.launcher.core.common.ProcessSingleton
 import com.butcher.launcher.core.common.TrustedClock
 import kotlinx.coroutines.CancellationException
@@ -18,11 +19,34 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 private const val CACHE_DIR_NAME = "offline_tile_cache"
 private const val AUTO_UPDATE_INTERVAL_HOURS = 24L
 private val AUTO_UPDATE_INTERVAL_MS = TimeUnit.HOURS.toMillis(AUTO_UPDATE_INTERVAL_HOURS)
 internal const val MAX_HOTSPOT_AUTO_UPDATE_MB = 500
+internal const val SPEED_LIMIT_FAILURE_COOLDOWN_MS = 15L * 60_000L
+private const val SPEED_LIMIT_RETRY_SHIFT_DEG = 0.15
+
+internal fun shouldAttemptSpeedLimitAutoFetch(
+    lat: Double,
+    lon: Double,
+    nowElapsedMs: Long,
+    lastFailureElapsedMs: Long,
+    lastFailureLat: Double,
+    lastFailureLon: Double,
+    cooldownMs: Long = SPEED_LIMIT_FAILURE_COOLDOWN_MS,
+): Boolean {
+    if (lastFailureElapsedMs <= 0L) return true
+    if (lastFailureLat.isFinite() && lastFailureLon.isFinite()) {
+        if (abs(lat - lastFailureLat) >= SPEED_LIMIT_RETRY_SHIFT_DEG ||
+            abs(lon - lastFailureLon) >= SPEED_LIMIT_RETRY_SHIFT_DEG
+        ) {
+            return true
+        }
+    }
+    return nowElapsedMs < lastFailureElapsedMs || nowElapsedMs - lastFailureElapsedMs >= cooldownMs
+}
 
 internal fun isWithinHotspotAutoUpdateBudget(
     estimatedMb: Int,
@@ -101,6 +125,15 @@ internal class OfflineMapCacheManager private constructor(
     private val autoUpdateInFlight = AtomicBoolean(false)
     private val speedLimitAutoFetchInFlight = AtomicBoolean(false)
 
+    @Volatile
+    private var lastSpeedLimitFailureElapsedMs: Long = 0L
+
+    @Volatile
+    private var lastSpeedLimitFailureLat: Double = Double.NaN
+
+    @Volatile
+    private var lastSpeedLimitFailureLon: Double = Double.NaN
+
     init {
         refreshStats()
     }
@@ -153,12 +186,25 @@ internal class OfflineMapCacheManager private constructor(
         radiusKm: Double = DEFAULT_AREA_RADIUS_KM,
     ) {
         if (speedLimits.hasDataNear(lat, lon)) return
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (!shouldAttemptSpeedLimitAutoFetch(
+                lat = lat,
+                lon = lon,
+                nowElapsedMs = nowElapsed,
+                lastFailureElapsedMs = lastSpeedLimitFailureElapsedMs,
+                lastFailureLat = lastSpeedLimitFailureLat,
+                lastFailureLon = lastSpeedLimitFailureLon,
+            )
+        ) {
+            return
+        }
         if (!speedLimitAutoFetchInFlight.compareAndSet(false, true)) return
         speedLimitJob =
             scope.launch {
                 try {
                     speedLimits.preload()
                     if (speedLimits.hasDataNear(lat, lon)) {
+                        lastSpeedLimitFailureElapsedMs = 0L
                         mutableState.update { it.copy(speedLimitsLoaded = true) }
                         return@launch
                     }
@@ -168,7 +214,12 @@ internal class OfflineMapCacheManager private constructor(
                             regionKey = REGION_CUSTOM,
                         )
                     if (ok) {
+                        lastSpeedLimitFailureElapsedMs = 0L
                         mutableState.update { it.copy(speedLimitsLoaded = true) }
+                    } else {
+                        lastSpeedLimitFailureElapsedMs = SystemClock.elapsedRealtime()
+                        lastSpeedLimitFailureLat = lat
+                        lastSpeedLimitFailureLon = lon
                     }
                 } finally {
                     speedLimitAutoFetchInFlight.set(false)
@@ -203,6 +254,9 @@ internal class OfflineMapCacheManager private constructor(
             prevSpeed?.cancelAndJoin()
             val empty = cache.clear()
             speedLimits.clear()
+            lastSpeedLimitFailureElapsedMs = 0L
+            lastSpeedLimitFailureLat = Double.NaN
+            lastSpeedLimitFailureLon = Double.NaN
             speedLimitAutoFetchInFlight.set(false)
             autoUpdateInFlight.set(false)
             mutableState.update {

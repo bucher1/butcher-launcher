@@ -99,6 +99,7 @@ internal fun ButcherMapView(
     speedMps: Float = 0f,
     mapStylePreset: MapStylePreset = MapStylePreset.FEMTO_OPENMAP,
     clockSyncNonce: Int = 0,
+    isObscured: Boolean = false,
 ) {
     val context = LocalContext.current
     val themeSpec = LocalButcherThemeSpec.current
@@ -110,6 +111,7 @@ internal fun ButcherMapView(
     val currentOnFollowChanged by rememberUpdatedState(onFollowChange)
     val currentOnBearingChanged by rememberUpdatedState(onBearingChange)
     val currentOnMapTouch by rememberUpdatedState(onMapTouch)
+    val currentIsObscured by rememberUpdatedState(isObscured)
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var pageLoaded by remember { mutableStateOf(false) }
@@ -157,6 +159,7 @@ internal fun ButcherMapView(
                 val view = webViewRef ?: return@LifecycleEventObserver
                 when (event) {
                     Lifecycle.Event.ON_RESUME -> {
+                        if (currentIsObscured) return@LifecycleEventObserver
                         view.onResume()
                         view.resumeTimers()
                         pendingResume?.let { view.removeCallbacks(it) }
@@ -201,6 +204,35 @@ internal fun ButcherMapView(
             }
             pendingResume = null
             lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(isObscured, pageLoaded, webViewRef) {
+        val view = webViewRef ?: return@LaunchedEffect
+        if (isObscured) {
+            view.onPause()
+            view.pauseTimers()
+        } else {
+            view.onResume()
+            view.resumeTimers()
+            if (pageLoaded) {
+                view.evaluateJavascript(
+                    "window.onHostResume && window.onHostResume();" +
+                        "window.setCursorSpeed && window.setCursorSpeed($currentCursorSpeedFactor)",
+                    null,
+                )
+                val fix = currentLocation
+                if (fix != null) {
+                    val bearing = if (fix.hasBearing()) fix.bearing else 0f
+                    val cam = currentCamera
+                    val script =
+                        "window.updateCamera && window.updateCamera(" +
+                            "${fix.latitude}, ${fix.longitude}, $bearing, ${cam.zoom}, " +
+                            "${cam.tiltDeg}, $MARKER_POS_PERCENT, $currentBottomSafe, 0, " +
+                            "$currentLeftSafe, '$currentMarkerColor')"
+                    view.evaluateJavascript(script, null)
+                }
+            }
         }
     }
 
@@ -273,9 +305,9 @@ internal fun ButcherMapView(
         )
     }
 
-    LaunchedEffect(pageLoaded, cursorSpeedFactor, quantizedSpeedMps, webViewRef) {
+    LaunchedEffect(pageLoaded, isObscured, cursorSpeedFactor, quantizedSpeedMps, webViewRef) {
         val view = webViewRef ?: return@LaunchedEffect
-        if (!pageLoaded) return@LaunchedEffect
+        if (!pageLoaded || isObscured) return@LaunchedEffect
         view.evaluateJavascript(
             "window.setCursorSpeed && window.setCursorSpeed($cursorSpeedFactor);" +
                 "window.setSpeedMps && window.setSpeedMps($quantizedSpeedMps)",
@@ -305,6 +337,7 @@ internal fun ButcherMapView(
 
     LaunchedEffect(
         pageLoaded,
+        isObscured,
         location,
         camera.zoom,
         camera.tiltDeg,
@@ -315,7 +348,7 @@ internal fun ButcherMapView(
     ) {
         val view = webViewRef ?: return@LaunchedEffect
         val fix = location ?: return@LaunchedEffect
-        if (!pageLoaded) return@LaunchedEffect
+        if (!pageLoaded || isObscured) return@LaunchedEffect
         val bearing = if (fix.hasBearing()) fix.bearing else 0f
         val script =
             "window.updateCamera && window.updateCamera(" +
@@ -361,7 +394,12 @@ internal fun ButcherMapView(
                                 val medianMs = parseFrameMedianMs(detail)
                                 if (medianMs != null) {
                                     mainHandler.post {
-                                        if (!currentCamera.show3dBuildings || lowFpsBuildingsThrottled) return@post
+                                        if (currentIsObscured ||
+                                            !currentCamera.show3dBuildings ||
+                                            lowFpsBuildingsThrottled
+                                        ) {
+                                            return@post
+                                        }
                                         if (medianMs in (LOW_FPS_MEDIAN_FRAME_MS + 1)..LOW_FPS_MAX_ACTIVE_FRAME_MS) {
                                             consecutiveSlowBursts++
                                             if (consecutiveSlowBursts >= LOW_FPS_CONSECUTIVE_BURSTS) {
@@ -409,6 +447,8 @@ internal fun ButcherMapView(
                             onRendererDeath = {
                                 pageLoaded = false
                                 appliedStyleKey = ""
+                                lowFpsBuildingsThrottled = false
+                                consecutiveSlowBursts = 0
                                 webViewRef = null
                                 rendererGeneration++
                             },

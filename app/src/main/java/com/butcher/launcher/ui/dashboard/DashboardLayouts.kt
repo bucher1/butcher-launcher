@@ -66,6 +66,7 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 
 internal data class ClockDisplayParts(
@@ -85,9 +86,10 @@ internal fun rememberClockDisplayParts(
             ClockFormatPreference.H24 -> true
             ClockFormatPreference.H12 -> false
         }
-    val timeFmt = remember(use24h, locale) { SimpleDateFormat(if (use24h) "HH:mm" else "h:mm", locale) }
-    val periodFmt = remember(use24h, locale) { SimpleDateFormat("a", locale) }
-    val dateFmt = remember(locale) { SimpleDateFormat("EEE, d MMM", locale) }
+    val timeZoneId = TimeZone.getDefault().id
+    val timeFmt = remember(use24h, locale, timeZoneId) { SimpleDateFormat(if (use24h) "HH:mm" else "h:mm", locale) }
+    val periodFmt = remember(use24h, locale, timeZoneId) { SimpleDateFormat("a", locale) }
+    val dateFmt = remember(locale, timeZoneId) { SimpleDateFormat("EEE, d MMM", locale) }
     val dateObj = Date(nowEpochMs)
     return ClockDisplayParts(
         timeDigits = timeFmt.format(dateObj),

@@ -21,5 +21,5 @@ jobs:
           distribution: temurin
           java-version: 25
       - uses: gradle/actions/setup-gradle@v4
-      - name: Run Spotless, Lint, Unit Tests, and Assemble Debug
-        run: ./gradlew :app:spotlessCheck :app:lintDebug :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - name: Run Spotless, Lint, Unit Tests, and Assemble Release
+        run: ./gradlew :app:spotlessCheck :app:lintDebug :app:testDebugUnitTest :app:assembleRelease --stacktrace
