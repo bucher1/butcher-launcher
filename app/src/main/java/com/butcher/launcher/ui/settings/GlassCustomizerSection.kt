@@ -247,20 +247,12 @@ private fun GlassTuningSlider(
                     modifier = Modifier.size(13.dp),
                 )
             }
-            val sliderState =
-                androidx.compose.runtime.remember(valueRange) {
-                    androidx.compose.material3.SliderState(
-                        value = sliderValue,
-                        trackRange = valueRange,
-                    )
-                }
-            androidx.compose.runtime.LaunchedEffect(sliderValue) {
-                sliderState.value = sliderValue
-            }
+            @Suppress("DEPRECATION")
             Slider(
-                state = sliderState,
+                value = sliderValue,
                 onValueChange = { sliderValue = it.coerceIn(valueRange.start, valueRange.endInclusive) },
                 onValueChangeFinished = { onValueCommit(sliderValue) },
+                valueRange = valueRange,
                 colors =
                     SliderDefaults.colors(
                         thumbColor = Color.White,

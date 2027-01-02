@@ -111,7 +111,7 @@ internal data class ButcherSettings(
     val musicScale: Float = 1.0f,
     val mapControlsScale: Float = 1.0f,
     val glassStyle: GlassStylePreset = GlassStylePreset.OBSIDIAN_DARK,
-    val glassOpacity: Float = 0.74f,
+    val glassOpacity: Float = 0.22f,
     val glassBlurDp: Float = 18f,
     val cardCornerRadiusDp: Float = 12f,
     val mapStylePreset: MapStylePreset = MapStylePreset.FEMTO_OPENMAP,

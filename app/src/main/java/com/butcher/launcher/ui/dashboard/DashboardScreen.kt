@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -179,8 +178,8 @@ internal fun DashboardScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showWeatherForecast by remember { mutableStateOf(false) }
     var showExpandedMusic by remember { mutableStateOf(false) }
+    var showScreensaver by remember { mutableStateOf(false) }
     var isFollowing by remember { mutableStateOf(true) }
-    var mapBearingDeg by remember { mutableFloatStateOf(0f) }
     var recenterNonce by remember { mutableIntStateOf(0) }
     var mapTouchNonce by remember { mutableIntStateOf(0) }
     var showMapControls by remember { mutableStateOf(false) }
@@ -287,7 +286,7 @@ internal fun DashboardScreen(
             recenterNonce = recenterNonce,
             onMapTouch = { mapTouchNonce++ },
             onFollowChange = { following -> isFollowing = following },
-            onBearingChange = { bearing -> mapBearingDeg = bearing },
+            onBearingChange = {},
             bottomSafeFraction = mapBottomSafe,
             leftSafeFraction = mapLeftSafe,
             speedMps = state.speedMps,
@@ -344,6 +343,7 @@ internal fun DashboardScreen(
                             settings = state.settings,
                             weather = state.weather,
                             hazeState = hazeState,
+                            onClockClick = { showScreensaver = true },
                             onWeatherClick = onWeatherClick,
                         )
                         if (!state.hasLocationPermission) {
@@ -399,7 +399,6 @@ internal fun DashboardScreen(
                     GraphiteMapControls(
                         isFollowing = isFollowing,
                         northUp = state.settings.northUp,
-                        bearingDeg = if (state.settings.northUp) 0f else mapBearingDeg,
                         hazeState = hazeState,
                         onRecenter = onRecenter,
                         onToggleNorthUp = onToggleNorthUp,
@@ -434,6 +433,17 @@ internal fun DashboardScreen(
                 onPrev = onMusicPrev,
                 onSeek = onMusicSeek,
                 onDismiss = { showExpandedMusic = false },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showScreensaver,
+            enter = fadeIn(animationSpec = tween(260)),
+            exit = fadeOut(animationSpec = tween(200)),
+        ) {
+            StealthClockScreensaverOverlay(
+                state = state,
+                onDismiss = { showScreensaver = false },
             )
         }
 
@@ -521,6 +531,7 @@ internal fun CompactTopStatusPill(
     settings: ButcherSettings,
     weather: WeatherSnapshot?,
     hazeState: HazeState,
+    onClockClick: () -> Unit,
     onWeatherClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -556,6 +567,11 @@ internal fun CompactTopStatusPill(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(
+            modifier =
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onClockClick)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.Start,
         ) {
@@ -982,7 +998,6 @@ internal fun SlimProgressTrack(
 internal fun GraphiteMapControls(
     isFollowing: Boolean,
     northUp: Boolean,
-    bearingDeg: Float,
     hazeState: HazeState,
     onRecenter: () -> Unit,
     onToggleNorthUp: () -> Unit,
@@ -990,19 +1005,6 @@ internal fun GraphiteMapControls(
     onZoomOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var unwrappedNorthAngle by remember { mutableFloatStateOf(-bearingDeg) }
-    LaunchedEffect(bearingDeg) {
-        val target = -bearingDeg
-        val delta = ((target - unwrappedNorthAngle + 540f) % 360f + 360f) % 360f - 180f
-        unwrappedNorthAngle += delta
-    }
-    val animatedNorthAngle by
-        animateFloatAsState(
-            targetValue = unwrappedNorthAngle,
-            animationSpec = tween(durationMillis = 180),
-            label = "compassRotation",
-        )
-
     Column(
         modifier =
             modifier
@@ -1038,7 +1040,7 @@ internal fun GraphiteMapControls(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                modifier = Modifier.graphicsLayer { rotationZ = animatedNorthAngle - 45f },
+                modifier = Modifier.graphicsLayer { rotationZ = -45f },
             )
         }
         IconButton(onClick = onZoomIn) {
@@ -1680,7 +1682,7 @@ internal data class WeatherVisualSpec(
     val tint: Color,
 )
 
-private fun isLocalNightHour(epochMs: Long): Boolean =
+internal fun isLocalNightHour(epochMs: Long): Boolean =
     try {
         val hour = Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).hour
         hour !in 6..18

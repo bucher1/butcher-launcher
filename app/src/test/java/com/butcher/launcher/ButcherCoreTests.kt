@@ -55,8 +55,10 @@ import com.butcher.launcher.core.weather.wmoToSymbolCode
 import com.butcher.launcher.ui.dashboard.SpeedAdaptiveZoomController
 import com.butcher.launcher.ui.dashboard.effectiveHighwayPitchDeg
 import com.butcher.launcher.ui.dashboard.effectiveSpeedAdaptiveZoom
+import com.butcher.launcher.ui.dashboard.formatScreensaverMusicText
 import com.butcher.launcher.ui.dashboard.formatWeatherSourceSubtitle
 import com.butcher.launcher.ui.dashboard.resolveWeatherVisual
+import com.butcher.launcher.ui.dashboard.screensaverDriftOffsetDp
 import com.butcher.launcher.ui.dashboard.shouldShowFirstLaunchOnboarding
 import com.butcher.launcher.ui.map.parseFrameMedianMs
 import com.composables.icons.lucide.Cloud
@@ -98,7 +100,7 @@ class ButcherCoreTests {
         assertEquals(1, SpeedometerStyle.entries.size)
         assertEquals(GlassStylePreset.OBSIDIAN_DARK, defaults.glassStyle)
         assertEquals(1, GlassStylePreset.entries.size)
-        assertEquals(0.74f, defaults.glassOpacity, 0.001f)
+        assertEquals(0.22f, defaults.glassOpacity, 0.001f)
         assertEquals(18f, defaults.glassBlurDp, 0.001f)
         assertEquals(12f, defaults.cardCornerRadiusDp, 0.001f)
         assertEquals(StatusBarStyle.COMPACT_PILL, defaults.statusBarStyle)
@@ -784,5 +786,16 @@ class ButcherCoreTests {
         assertEquals(62, parseFrameMedianMs("median=62,worst=95,samples=30"))
         assertEquals(16, parseFrameMedianMs("median=16,worst=22,samples=30"))
         assertNull(parseFrameMedianMs("invalid"))
+
+        // Screensaver music strip is shown ONLY while actively playing with a non-blank title.
+        assertEquals("Promise — Ben Howard", formatScreensaverMusicText(true, "Promise", "Ben Howard"))
+        assertEquals("Promise", formatScreensaverMusicText(true, "Promise", "   "))
+        assertNull(formatScreensaverMusicText(false, "Promise", "Ben Howard"))
+        assertNull(formatScreensaverMusicText(true, "   ", "Ben Howard"))
+
+        val (dx, dy) = screensaverDriftOffsetDp(60_000L * 5L)
+        assertTrue(dx in -8..8 && dy in -5..5)
+        val (negDx, negDy) = screensaverDriftOffsetDp(-60_000L)
+        assertTrue(negDx in -8..8 && negDy in -5..5)
     }
 }

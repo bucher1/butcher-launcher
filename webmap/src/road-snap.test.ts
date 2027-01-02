@@ -287,10 +287,10 @@ describe("road-snap", () => {
         const locked = snapper.snap(26.2542, 50.64, 0, [straightLane, leftTurnPocket]);
         expect(locked?.lon).toBeCloseTo(50.64, 5);
 
-        // Car moves into left-turn pocket (~1 m from pocket, ~7 m from straight lane) while facing straight (0°)
-        const firstPocketFix = snapper.snap(26.2548, 50.63993, 0, [straightLane, leftTurnPocket]);
+        // Car moves into left-turn pocket (~2 m from pocket, ~6 m from straight lane) while facing straight (0°)
+        const firstPocketFix = snapper.snap(26.2548, 50.63994, 0, [straightLane, leftTurnPocket]);
         expect(firstPocketFix?.lon).toBeCloseTo(50.63992, 5);
-        const secondPocketFix = snapper.snap(26.255, 50.63993, 0, [straightLane, leftTurnPocket]);
+        const secondPocketFix = snapper.snap(26.255, 50.63994, 0, [straightLane, leftTurnPocket]);
         expect(secondPocketFix?.lon).toBeCloseTo(50.63992, 5);
 
         // When stopped (speedMps = 0), reduced hysteresis still rejects opposite oncoming oneway lanes.

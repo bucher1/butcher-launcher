@@ -2,13 +2,15 @@ package com.butcher.launcher.ui.dashboard
 
 import android.graphics.Bitmap
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -41,10 +43,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
@@ -57,7 +67,9 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
+import androidx.core.graphics.scale
 import com.butcher.launcher.R
 import com.butcher.launcher.core.music.MusicState
 import com.butcher.launcher.core.music.formatSongTime
@@ -74,8 +86,8 @@ import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import kotlin.math.roundToLong
 
-private val MUSIC_CARD_WIDTH = 436.dp
-private val MUSIC_CARD_HEIGHT = 98.dp
+private val MUSIC_CARD_WIDTH = 472.dp
+private val MUSIC_CARD_HEIGHT = 110.dp
 
 private data class LiveTrackProgress(
     val hasDuration: Boolean,
@@ -175,8 +187,8 @@ private fun musicTitleStyle(
 ): TextStyle =
     TextStyle(
         fontFamily = FontFamily.Default,
-        fontSize = 18.sp,
-        lineHeight = if (isArabic) 23.sp else 21.sp,
+        fontSize = 20.sp,
+        lineHeight = if (isArabic) 26.sp else 24.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.sp,
         color = color,
@@ -192,8 +204,8 @@ private fun musicArtistStyle(
 ): TextStyle =
     TextStyle(
         fontFamily = FontFamily.Default,
-        fontSize = 14.sp,
-        lineHeight = if (isArabic) 18.sp else 17.sp,
+        fontSize = 15.5.sp,
+        lineHeight = if (isArabic) 20.sp else 19.sp,
         fontWeight = FontWeight.Normal,
         letterSpacing = 0.1.sp,
         color = color,
@@ -209,8 +221,8 @@ private fun musicTimestampStyle(
 ): TextStyle =
     TextStyle(
         fontFamily = FontFamily.Default,
-        fontSize = 12.5.sp,
-        lineHeight = 14.sp,
+        fontSize = 14.sp,
+        lineHeight = 16.sp,
         fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Medium,
         letterSpacing = 0.2.sp,
         fontFeatureSettings = "tnum",
@@ -265,8 +277,8 @@ internal fun CompactInlineMusicCard(
     onPrev: () -> Unit,
     onSeek: (Long) -> Unit,
     onOpenMediaAccess: () -> Unit,
+    onExpand: () -> Unit,
     modifier: Modifier = Modifier,
-    onExpand: () -> Unit = {},
 ) {
     val glass = LocalButcherGlassConfig.current
     val cardShape = RoundedCornerShape(glass.cornerRadiusDp.dp)
@@ -625,6 +637,174 @@ internal fun extractVibrantArtworkAccent(bitmap: Bitmap?): Color? {
     }
 }
 
+private const val BLUR_BACKDROP_SIZE = 36
+private const val BLUR_RADIUS = 3
+
+private fun createBlurredBackdropBitmap(source: Bitmap?): ImageBitmap? {
+    if (source == null || source.isRecycled || source.width <= 0 || source.height <= 0) return null
+    val needsSoftwareCopy = source.config == Bitmap.Config.HARDWARE
+    val readable =
+        if (needsSoftwareCopy) {
+            try {
+                source.copy(Bitmap.Config.ARGB_8888, false)
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            source
+        } ?: return null
+
+    var tiny: Bitmap? = null
+    return try {
+        val w = BLUR_BACKDROP_SIZE
+        val h = BLUR_BACKDROP_SIZE
+        tiny = readable.scale(w, h, filter = true)
+        val src = IntArray(w * h)
+        val tmp = IntArray(w * h)
+        tiny.getPixels(src, 0, w, 0, 0, w, h)
+        val kernel = BLUR_RADIUS * 2 + 1
+        repeat(2) {
+            // Horizontal box blur pass
+            for (y in 0 until h) {
+                val row = y * w
+                for (x in 0 until w) {
+                    var r = 0
+                    var g = 0
+                    var b = 0
+                    for (k in -BLUR_RADIUS..BLUR_RADIUS) {
+                        val px = src[row + (x + k).coerceIn(0, w - 1)]
+                        r += (px shr 16) and 0xFF
+                        g += (px shr 8) and 0xFF
+                        b += px and 0xFF
+                    }
+                    tmp[row + x] = (0xFF shl 24) or ((r / kernel) shl 16) or ((g / kernel) shl 8) or (b / kernel)
+                }
+            }
+            // Vertical box blur pass
+            for (x in 0 until w) {
+                for (y in 0 until h) {
+                    var r = 0
+                    var g = 0
+                    var b = 0
+                    for (k in -BLUR_RADIUS..BLUR_RADIUS) {
+                        val px = tmp[(y + k).coerceIn(0, h - 1) * w + x]
+                        r += (px shr 16) and 0xFF
+                        g += (px shr 8) and 0xFF
+                        b += px and 0xFF
+                    }
+                    src[y * w + x] = (0xFF shl 24) or ((r / kernel) shl 16) or ((g / kernel) shl 8) or (b / kernel)
+                }
+            }
+        }
+        val blurred = createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        blurred.setPixels(src, 0, w, 0, 0, w, h)
+        blurred.asImageBitmap()
+    } catch (_: Exception) {
+        null
+    } finally {
+        if (tiny != null && tiny !== readable && !tiny.isRecycled) {
+            tiny.recycle()
+        }
+        if (needsSoftwareCopy && !readable.isRecycled) {
+            readable.recycle()
+        }
+    }
+}
+
+@Composable
+private fun CarPlayDoubleChevronIcon(
+    forward: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val padY = h * 0.14f
+        val midY = h * 0.5f
+        val strokeWidth = (h * 0.08f).coerceAtLeast(2f)
+        val path =
+            Path().apply {
+                if (forward) {
+                    // Left triangle
+                    moveTo(w * 0.06f, padY)
+                    lineTo(w * 0.50f, midY)
+                    lineTo(w * 0.06f, h - padY)
+                    close()
+                    // Right triangle
+                    moveTo(w * 0.50f, padY)
+                    lineTo(w * 0.94f, midY)
+                    lineTo(w * 0.50f, h - padY)
+                    close()
+                } else {
+                    // Right triangle
+                    moveTo(w * 0.94f, padY)
+                    lineTo(w * 0.50f, midY)
+                    lineTo(w * 0.94f, h - padY)
+                    close()
+                    // Left triangle
+                    moveTo(w * 0.50f, padY)
+                    lineTo(w * 0.06f, midY)
+                    lineTo(w * 0.50f, h - padY)
+                    close()
+                }
+            }
+        drawPath(path = path, color = tint, style = Fill)
+        drawPath(
+            path = path,
+            color = tint,
+            style = Stroke(width = strokeWidth, join = StrokeJoin.Round),
+        )
+    }
+}
+
+@Composable
+private fun CarPlayPlayPauseIcon(
+    isPlaying: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (isPlaying) {
+            val barW = w * 0.25f
+            val barH = h * 0.78f
+            val topY = (h - barH) / 2f
+            val gap = w * 0.16f
+            val leftX = (w - (barW * 2f + gap)) / 2f
+            val radius = CornerRadius(barW * 0.28f, barW * 0.28f)
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(leftX, topY),
+                size = Size(barW, barH),
+                cornerRadius = radius,
+            )
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(leftX + barW + gap, topY),
+                size = Size(barW, barH),
+                cornerRadius = radius,
+            )
+        } else {
+            val strokeWidth = (h * 0.08f).coerceAtLeast(2f)
+            val path =
+                Path().apply {
+                    moveTo(w * 0.22f, h * 0.12f)
+                    lineTo(w * 0.86f, h * 0.50f)
+                    lineTo(w * 0.22f, h * 0.88f)
+                    close()
+                }
+            drawPath(path = path, color = tint, style = Fill)
+            drawPath(
+                path = path,
+                color = tint,
+                style = Stroke(width = strokeWidth, join = StrokeJoin.Round),
+            )
+        }
+    }
+}
+
 @Composable
 internal fun ExpandedCarPlayMusicOverlay(
     music: MusicState,
@@ -635,69 +815,83 @@ internal fun ExpandedCarPlayMusicOverlay(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    BackHandler(onBack = onDismiss)
     val progress = rememberLiveTrackProgress(music = music, onSeek = onSeek)
     val artworkBitmap = remember(music.artwork) { music.artwork?.takeUnless { it.isRecycled }?.asImageBitmap() }
-    val rawAccent = remember(music.artwork) { extractVibrantArtworkAccent(music.artwork) }
-    val accentColor by
-        animateColorAsState(
-            targetValue = rawAccent ?: Color(0xFF2B3445),
-            animationSpec = tween(durationMillis = 500),
-            label = "expandedMusicAccent",
-        )
+    val blurredBackdrop = remember(music.artwork) { createBlurredBackdropBitmap(music.artwork) }
     val backdropInteraction = remember { MutableInteractionSource() }
 
     Box(
         modifier =
             modifier
                 .fillMaxSize()
-                .background(Color(0xFF0C0D11))
+                .background(Color(0xFF0E1015))
                 .clickable(
                     interactionSource = backdropInteraction,
                     indication = null,
                     onClick = {},
-                ).drawBehind {
-                    drawRect(
-                        brush =
-                            Brush.radialGradient(
-                                colors =
-                                    listOf(
-                                        accentColor.copy(alpha = 0.52f),
-                                        accentColor.copy(alpha = 0.24f),
-                                        Color(0xFF0C0D11).copy(alpha = 0.94f),
-                                    ),
-                                center = Offset(size.width * 0.28f, size.height * 0.48f),
-                                radius = size.width * 0.62f,
-                            ),
-                    )
-                    drawRect(
-                        brush =
-                            Brush.radialGradient(
-                                colors =
-                                    listOf(
-                                        accentColor.copy(alpha = 0.34f),
-                                        Color.Transparent,
-                                    ),
-                                center = Offset(size.width * 0.78f, size.height * 0.52f),
-                                radius = size.width * 0.45f,
-                            ),
-                    )
-                }.padding(horizontal = 32.dp, vertical = 22.dp),
+                ),
     ) {
+        Crossfade(
+            targetState = blurredBackdrop,
+            animationSpec = tween(durationMillis = 450),
+            label = "carPlayBlurredBackdrop",
+            modifier = Modifier.fillMaxSize(),
+        ) { backdrop ->
+            if (backdrop != null) {
+                Image(
+                    bitmap = backdrop,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0xFF1F232C), Color(0xFF0D0F14)),
+                                ),
+                            ),
+                )
+            }
+        }
+
+        // Subtle dark CarPlay contrast scrim so white typography and transport controls stay crisp.
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors =
+                                listOf(
+                                    Color.Black.copy(alpha = 0.26f),
+                                    Color.Black.copy(alpha = 0.34f),
+                                    Color.Black.copy(alpha = 0.46f),
+                                ),
+                        ),
+                    ),
+        )
+
         IconButton(
             onClick = onDismiss,
             modifier =
                 Modifier
                     .align(Alignment.TopStart)
-                    .size(44.dp)
+                    .padding(start = 20.dp, top = 16.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.14f))
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+                    .background(Color.White.copy(alpha = 0.16f)),
         ) {
             Icon(
                 imageVector = Lucide.ChevronLeft,
                 contentDescription = "Back to map",
                 tint = Color.White,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(22.dp),
             )
         }
 
@@ -705,9 +899,9 @@ internal fun ExpandedCarPlayMusicOverlay(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .padding(start = 18.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
+                    .padding(start = 36.dp, end = 28.dp, top = 20.dp, bottom = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(36.dp),
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
         ) {
             Column(
                 modifier =
@@ -724,8 +918,8 @@ internal fun ExpandedCarPlayMusicOverlay(
                     style =
                         TextStyle(
                             fontFamily = FontFamily.Default,
-                            fontSize = 28.sp,
-                            lineHeight = if (titleIsArabic) 36.sp else 32.sp,
+                            fontSize = 26.sp,
+                            lineHeight = if (titleIsArabic) 34.sp else 30.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
                             textAlign = TextAlign.Center,
@@ -749,15 +943,15 @@ internal fun ExpandedCarPlayMusicOverlay(
 
                 if (music.artist.isNotBlank()) {
                     val artistIsArabic = containsArabicScript(music.artist)
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(5.dp))
                     Text(
                         text = music.artist,
                         style =
                             TextStyle(
                                 fontFamily = FontFamily.Default,
-                                fontSize = 19.sp,
-                                lineHeight = if (artistIsArabic) 25.sp else 23.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontSize = 18.sp,
+                                lineHeight = if (artistIsArabic) 24.sp else 22.sp,
+                                fontWeight = FontWeight.Normal,
                                 color = Color.White.copy(alpha = 0.86f),
                                 textAlign = TextAlign.Center,
                                 textDirection = TextDirection.Content,
@@ -787,8 +981,8 @@ internal fun ExpandedCarPlayMusicOverlay(
                         style =
                             TextStyle(
                                 fontFamily = FontFamily.Default,
-                                fontSize = 16.sp,
-                                lineHeight = if (albumIsArabic) 22.sp else 20.sp,
+                                fontSize = 15.sp,
+                                lineHeight = if (albumIsArabic) 21.sp else 19.sp,
                                 fontWeight = FontWeight.Normal,
                                 color = Color.White.copy(alpha = 0.62f),
                                 textAlign = TextAlign.Center,
@@ -811,58 +1005,55 @@ internal fun ExpandedCarPlayMusicOverlay(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(34.dp))
+                Spacer(modifier = Modifier.height(38.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(56.dp),
                 ) {
-                    IconButton(onClick = onPrev, modifier = Modifier.size(64.dp)) {
-                        Icon(
-                            imageVector = Lucide.SkipBack,
-                            contentDescription = "Previous",
+                    IconButton(onClick = onPrev, modifier = Modifier.size(58.dp)) {
+                        CarPlayDoubleChevronIcon(
+                            forward = false,
                             tint = Color.White,
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.size(width = 34.dp, height = 24.dp),
                         )
                     }
-                    IconButton(onClick = onPlayPause, modifier = Modifier.size(72.dp)) {
-                        Icon(
-                            imageVector = if (music.isPlaying) Lucide.Pause else Lucide.Play,
-                            contentDescription = if (music.isPlaying) "Pause" else "Play",
+                    IconButton(onClick = onPlayPause, modifier = Modifier.size(68.dp)) {
+                        CarPlayPlayPauseIcon(
+                            isPlaying = music.isPlaying,
                             tint = Color.White,
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier.size(36.dp),
                         )
                     }
-                    IconButton(onClick = onNext, modifier = Modifier.size(64.dp)) {
-                        Icon(
-                            imageVector = Lucide.SkipForward,
-                            contentDescription = "Next",
+                    IconButton(onClick = onNext, modifier = Modifier.size(58.dp)) {
+                        CarPlayDoubleChevronIcon(
+                            forward = true,
                             tint = Color.White,
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.size(width = 34.dp, height = 24.dp),
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(26.dp))
+                Spacer(modifier = Modifier.height(30.dp))
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(0.88f),
+                    modifier = Modifier.fillMaxWidth(0.86f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
                         text = progress.elapsedText,
                         style =
                             musicTimestampStyle(
-                                color = Color.White.copy(alpha = if (progress.isScrubbing) 1f else 0.78f),
+                                color = Color.White.copy(alpha = if (progress.isScrubbing) 1f else 0.82f),
                                 emphasized = progress.isScrubbing,
-                            ).copy(fontSize = 14.sp, lineHeight = 16.sp),
+                            ).copy(fontSize = 13.sp, lineHeight = 15.sp),
                         maxLines = 1,
                     )
                     SlimProgressTrack(
                         progress = progress.displayProgress,
                         activeColor = Color.White,
-                        trackColor = Color.White.copy(alpha = 0.24f),
+                        trackColor = Color.White.copy(alpha = 0.28f),
                         seekEnabled = progress.hasDuration,
                         isScrubbing = progress.isScrubbing,
                         onScrubChange = progress.onScrubChange,
@@ -874,9 +1065,9 @@ internal fun ExpandedCarPlayMusicOverlay(
                         text = progress.remainingText,
                         style =
                             musicTimestampStyle(
-                                color = Color.White.copy(alpha = if (progress.hasDuration) 0.68f else 0.72f),
+                                color = Color.White.copy(alpha = if (progress.hasDuration) 0.72f else 0.78f),
                                 emphasized = !progress.hasDuration,
-                            ).copy(fontSize = 14.sp, lineHeight = 16.sp),
+                            ).copy(fontSize = 13.sp, lineHeight = 15.sp),
                         maxLines = 1,
                     )
                 }
@@ -885,11 +1076,10 @@ internal fun ExpandedCarPlayMusicOverlay(
             Box(
                 modifier =
                     Modifier
-                        .fillMaxHeight(0.82f)
+                        .fillMaxHeight(0.84f)
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF1B1D23))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp)),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF1B1D23)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (artworkBitmap != null) {

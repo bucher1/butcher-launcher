@@ -94,7 +94,7 @@ internal class ButcherSettingsRepository private constructor(
             prefs[KEY_SCALE_MUSIC] = safeFloat(next.musicScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
             prefs[KEY_SCALE_CONTROLS] = safeFloat(next.mapControlsScale, 1.0f, MIN_WIDGET_SCALE, MAX_WIDGET_SCALE)
             prefs[KEY_GLASS_STYLE] = next.glassStyle.name
-            prefs[KEY_GLASS_OPACITY] = safeFloat(next.glassOpacity, 0.74f, 0.22f, 0.95f)
+            prefs[KEY_GLASS_OPACITY] = safeFloat(next.glassOpacity, 0.22f, 0.22f, 0.95f)
             prefs[KEY_GLASS_BLUR_DP] = safeFloat(next.glassBlurDp, 18f, 0f, 30f)
             prefs[KEY_CARD_CORNER_RADIUS_DP] = safeFloat(next.cardCornerRadiusDp, 12f, 8f, 26f)
             prefs[KEY_MAP_STYLE_PRESET] = next.mapStylePreset.name

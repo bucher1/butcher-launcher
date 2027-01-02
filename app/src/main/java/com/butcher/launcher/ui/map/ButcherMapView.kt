@@ -61,6 +61,7 @@ private const val MARKER_POS_PERCENT = 24f
 private const val BOTTOM_SAFE_FRACTION = 0.08f
 private const val MAX_FATAL_RELOADS = 2
 private const val LOW_FPS_MEDIAN_FRAME_MS = 50
+private const val LOW_FPS_MAX_ACTIVE_FRAME_MS = 500
 private const val LOW_FPS_CONSECUTIVE_BURSTS = 2
 private val BROWSER_SCHEMES = setOf("http", "https")
 
@@ -357,17 +358,22 @@ internal fun ButcherMapView(
                                 mainHandler.post { fatalReloadCount = 0 }
                             },
                             onFrameSample = { detail ->
-                                val medianMs = parseFrameMedianMs(detail) ?: return@ButcherMapBridge
-                                mainHandler.post {
-                                    if (!currentCamera.show3dBuildings || lowFpsBuildingsThrottled) return@post
-                                    if (medianMs > LOW_FPS_MEDIAN_FRAME_MS) {
-                                        consecutiveSlowBursts++
-                                        if (consecutiveSlowBursts >= LOW_FPS_CONSECUTIVE_BURSTS) {
-                                            Log.w(TAG, "Low WebGL FPS (median=${medianMs}ms), throttling 3D buildings")
-                                            lowFpsBuildingsThrottled = true
+                                val medianMs = parseFrameMedianMs(detail)
+                                if (medianMs != null) {
+                                    mainHandler.post {
+                                        if (!currentCamera.show3dBuildings || lowFpsBuildingsThrottled) return@post
+                                        if (medianMs in (LOW_FPS_MEDIAN_FRAME_MS + 1)..LOW_FPS_MAX_ACTIVE_FRAME_MS) {
+                                            consecutiveSlowBursts++
+                                            if (consecutiveSlowBursts >= LOW_FPS_CONSECUTIVE_BURSTS) {
+                                                Log.w(
+                                                    TAG,
+                                                    "Low WebGL FPS (median=${medianMs}ms), throttling 3D buildings",
+                                                )
+                                                lowFpsBuildingsThrottled = true
+                                            }
+                                        } else {
+                                            consecutiveSlowBursts = 0
                                         }
-                                    } else {
-                                        consecutiveSlowBursts = 0
                                     }
                                 }
                             },
