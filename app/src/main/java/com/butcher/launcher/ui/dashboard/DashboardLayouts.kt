@@ -72,8 +72,41 @@ import kotlin.math.abs
 internal data class ClockDisplayParts(
     val timeDigits: String,
     val amPm: String,
-    val dateText: String,
+    val dayOfMonth: String,
+    val weekdayName: String,
+    val monthYear: String,
 )
+
+internal fun formatClockDisplayParts(
+    nowEpochMs: Long,
+    clockFormat: ClockFormatPreference,
+    locale: Locale = Locale.getDefault(),
+    timeZone: TimeZone = TimeZone.getDefault(),
+): ClockDisplayParts {
+    val use24h =
+        when (clockFormat) {
+            ClockFormatPreference.H24 -> true
+            ClockFormatPreference.H12 -> false
+        }
+    val timeFmt = SimpleDateFormat(if (use24h) "HH:mm" else "h:mm", locale).apply { this.timeZone = timeZone }
+    val periodFmt = SimpleDateFormat("a", locale).apply { this.timeZone = timeZone }
+    val dayFmt = SimpleDateFormat("d", locale).apply { this.timeZone = timeZone }
+    val weekdayFmt = SimpleDateFormat("EEEE", locale).apply { this.timeZone = timeZone }
+    val monthYearFmt = SimpleDateFormat("MMMM yyyy", locale).apply { this.timeZone = timeZone }
+    val dateObj = Date(nowEpochMs)
+    val rawWeekday = weekdayFmt.format(dateObj)
+    val weekday =
+        rawWeekday.replaceFirstChar { ch ->
+            if (ch.isLowerCase()) ch.titlecase(locale) else ch.toString()
+        }
+    return ClockDisplayParts(
+        timeDigits = timeFmt.format(dateObj),
+        amPm = if (use24h) "" else periodFmt.format(dateObj).uppercase(locale),
+        dayOfMonth = dayFmt.format(dateObj),
+        weekdayName = weekday,
+        monthYear = monthYearFmt.format(dateObj).uppercase(locale),
+    )
+}
 
 @Composable
 internal fun rememberClockDisplayParts(
@@ -86,15 +119,40 @@ internal fun rememberClockDisplayParts(
             ClockFormatPreference.H24 -> true
             ClockFormatPreference.H12 -> false
         }
-    val timeZoneId = TimeZone.getDefault().id
-    val timeFmt = remember(use24h, locale, timeZoneId) { SimpleDateFormat(if (use24h) "HH:mm" else "h:mm", locale) }
-    val periodFmt = remember(use24h, locale, timeZoneId) { SimpleDateFormat("a", locale) }
-    val dateFmt = remember(locale, timeZoneId) { SimpleDateFormat("EEE, d MMM", locale) }
+    val timeZone = TimeZone.getDefault()
+    val timeZoneId = timeZone.id
+    val timeFmt =
+        remember(use24h, locale, timeZoneId) {
+            SimpleDateFormat(if (use24h) "HH:mm" else "h:mm", locale).apply { this.timeZone = timeZone }
+        }
+    val periodFmt =
+        remember(use24h, locale, timeZoneId) {
+            SimpleDateFormat("a", locale).apply { this.timeZone = timeZone }
+        }
+    val dayFmt =
+        remember(locale, timeZoneId) {
+            SimpleDateFormat("d", locale).apply { this.timeZone = timeZone }
+        }
+    val weekdayFmt =
+        remember(locale, timeZoneId) {
+            SimpleDateFormat("EEEE", locale).apply { this.timeZone = timeZone }
+        }
+    val monthYearFmt =
+        remember(locale, timeZoneId) {
+            SimpleDateFormat("MMMM yyyy", locale).apply { this.timeZone = timeZone }
+        }
     val dateObj = Date(nowEpochMs)
+    val rawWeekday = weekdayFmt.format(dateObj)
+    val weekday =
+        rawWeekday.replaceFirstChar { ch ->
+            if (ch.isLowerCase()) ch.titlecase(locale) else ch.toString()
+        }
     return ClockDisplayParts(
         timeDigits = timeFmt.format(dateObj),
         amPm = if (use24h) "" else periodFmt.format(dateObj).uppercase(locale),
-        dateText = dateFmt.format(dateObj).uppercase(locale),
+        dayOfMonth = dayFmt.format(dateObj),
+        weekdayName = weekday,
+        monthYear = monthYearFmt.format(dateObj).uppercase(locale),
     )
 }
 

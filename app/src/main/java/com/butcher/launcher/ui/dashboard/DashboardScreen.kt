@@ -558,46 +558,95 @@ internal fun CompactTopStatusPill(
             label = "statusWeatherGlow",
         )
 
+    val femtoNumeralStyle =
+        TextStyle(
+            fontSize = 36.sp,
+            lineHeight = 36.sp,
+            fontWeight = FontWeight.Normal,
+            letterSpacing = (-0.8).sp,
+            fontFeatureSettings = "tnum",
+            color = MaterialTheme.colorScheme.onSurface,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            lineHeightStyle =
+                LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.Both,
+                ),
+        )
+
     Row(
         modifier =
             modifier
-                .heightIn(min = 76.dp)
+                .heightIn(min = 68.dp)
                 .butcherGlass(shape = pillShape, hazeState = hazeState)
                 .clip(pillShape)
                 .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Column(
+        Row(
             modifier =
                 Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onClockClick)
                     .padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.Start,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
+            if (settings.showDateWithClock) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = clock.dayOfMonth,
+                        style = femtoNumeralStyle,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.Start,
+                    ) {
+                        Text(
+                            text = clock.weekdayName,
+                            style =
+                                TextStyle(
+                                    fontSize = 15.sp,
+                                    lineHeight = 17.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    letterSpacing = 0.sp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Text(
+                            text = clock.monthYear,
+                            style =
+                                TextStyle(
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    letterSpacing = 0.7.sp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+
             Row(
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = clock.timeDigits,
-                    style =
-                        TextStyle(
-                            fontSize = 31.sp,
-                            lineHeight = 31.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.7).sp,
-                            fontFeatureSettings = "tnum",
-                            color = MaterialTheme.colorScheme.onSurface,
-                            platformStyle = PlatformTextStyle(includeFontPadding = false),
-                            lineHeightStyle =
-                                LineHeightStyle(
-                                    alignment = LineHeightStyle.Alignment.Center,
-                                    trim = LineHeightStyle.Trim.Both,
-                                ),
-                        ),
+                    style = femtoNumeralStyle,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -606,33 +655,18 @@ internal fun CompactTopStatusPill(
                         text = clock.amPm,
                         style =
                             TextStyle(
-                                fontSize = 14.sp,
-                                lineHeight = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.2.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                lineHeight = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.3.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.60f),
                                 platformStyle = PlatformTextStyle(includeFontPadding = false),
                             ),
-                        modifier = Modifier.padding(bottom = 2.dp),
+                        modifier = Modifier.padding(bottom = 4.dp),
                         maxLines = 1,
+                        softWrap = false,
                     )
                 }
-            }
-
-            if (settings.showDateWithClock) {
-                Text(
-                    text = clock.dateText,
-                    style =
-                        TextStyle(
-                            fontSize = 13.sp,
-                            lineHeight = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
-                            platformStyle = PlatformTextStyle(includeFontPadding = false),
-                        ),
-                    maxLines = 1,
-                )
             }
         }
 

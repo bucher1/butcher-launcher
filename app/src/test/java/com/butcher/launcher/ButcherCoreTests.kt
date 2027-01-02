@@ -34,6 +34,7 @@ import com.butcher.launcher.core.map.shouldAttemptSpeedLimitAutoFetch
 import com.butcher.launcher.core.map.tilesInBounds
 import com.butcher.launcher.core.music.formatSongTime
 import com.butcher.launcher.core.settings.ButcherSettings
+import com.butcher.launcher.core.settings.ClockFormatPreference
 import com.butcher.launcher.core.settings.GlassStylePreset
 import com.butcher.launcher.core.settings.HudLayoutStyle
 import com.butcher.launcher.core.settings.MapStylePreset
@@ -57,6 +58,7 @@ import com.butcher.launcher.core.weather.wmoToSymbolCode
 import com.butcher.launcher.ui.dashboard.SpeedAdaptiveZoomController
 import com.butcher.launcher.ui.dashboard.effectiveHighwayPitchDeg
 import com.butcher.launcher.ui.dashboard.effectiveSpeedAdaptiveZoom
+import com.butcher.launcher.ui.dashboard.formatClockDisplayParts
 import com.butcher.launcher.ui.dashboard.formatScreensaverMusicText
 import com.butcher.launcher.ui.dashboard.formatWeatherSourceSubtitle
 import com.butcher.launcher.ui.dashboard.resolveWeatherVisual
@@ -87,6 +89,7 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.time.Instant
 import java.util.Locale
+import java.util.TimeZone
 
 class ButcherCoreTests {
     @Test
@@ -844,5 +847,19 @@ class ButcherCoreTests {
                 lastFailureLon = 50.64,
             ),
         )
+
+        // Femto-style clock & date parts format day, weekday, uppercase month/year, and 12h/24h time.
+        val sampleUtcMs = Instant.parse("2027-01-02T13:30:00Z").toEpochMilli()
+        val utcZone = TimeZone.getTimeZone("UTC")
+        val h12 = formatClockDisplayParts(sampleUtcMs, ClockFormatPreference.H12, Locale.US, utcZone)
+        assertEquals("2", h12.dayOfMonth)
+        assertEquals("Saturday", h12.weekdayName)
+        assertEquals("JANUARY 2027", h12.monthYear)
+        assertEquals("1:30", h12.timeDigits)
+        assertEquals("PM", h12.amPm)
+
+        val h24 = formatClockDisplayParts(sampleUtcMs, ClockFormatPreference.H24, Locale.US, utcZone)
+        assertEquals("13:30", h24.timeDigits)
+        assertEquals("", h24.amPm)
     }
 }
